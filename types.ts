@@ -13,18 +13,3 @@ export interface ScriptBlock {
   type: BlockType;
   content: string;
 }
-
-export interface Suggestion {
-  text: string;
-  type: BlockType;
-}
-
-export const BLOCK_LABELS: Record<BlockType, string> = {
-  [BlockType.SCENE_HEADING]: 'Scene',
-  [BlockType.ACTION]: 'Action',
-  [BlockType.CHARACTER]: 'Char',
-  [BlockType.DIALOGUE]: 'Dial',
-  [BlockType.PARENTHETICAL]: '(Paren)',
-  [BlockType.TRANSITION]: 'Trans',
-  [BlockType.SHOT]: 'Shot'
-};

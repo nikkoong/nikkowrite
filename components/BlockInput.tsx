@@ -70,6 +70,10 @@ export const BlockInput: React.FC<BlockInputProps> = ({
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     let val = e.target.value;
     
+    // IMPORTANT: Strip any newlines - each block should be single line
+    // If user somehow gets a newline in, remove it
+    val = val.replace(/\n/g, '');
+    
     // Strict uppercase enforcement for convention
     if ([BlockType.SCENE_HEADING, BlockType.CHARACTER, BlockType.TRANSITION, BlockType.SHOT].includes(block.type)) {
       val = val.toUpperCase();
@@ -80,8 +84,18 @@ export const BlockInput: React.FC<BlockInputProps> = ({
     onChange(block.id, val);
   };
 
+  // Intercept Enter key at the lowest level to ensure it never creates newlines in textarea
+  const handleKeyDownInternal = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault(); // Always prevent default newline behavior
+      onKeyDown(e, block.id); // Let parent handle creating new block
+      return;
+    }
+    onKeyDown(e, block.id);
+  };
+
   return (
-    <div className="relative group px-4 md:px-16 lg:px-24">
+    <div className="relative group px-4 md:px-16 lg:px-24" data-block-id={block.id}>
        
       {/* Autocomplete Overlay */}
       {isActive && suggestions.length > 0 && (
@@ -104,7 +118,7 @@ export const BlockInput: React.FC<BlockInputProps> = ({
         ref={textareaRef}
         value={block.content}
         onChange={handleChange}
-        onKeyDown={(e) => onKeyDown(e, block.id)}
+        onKeyDown={handleKeyDownInternal}
         onFocus={() => onFocus(block.id)}
         rows={1}
         className={getStyles()}
