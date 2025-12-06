@@ -1,16 +1,32 @@
-# Run and deploy your AI Studio app
+# NIKKOWRITE
 
-This contains everything you need to run your app locally.
+A mobile-first screenwriting app with automatic formatting.
 
-View your app in AI Studio: https://ai.studio/apps/drive/1LFePWaw7ev8zV1yS3DKdJ-fkIPzubOBK
+## Features
+
+- **Auto-formatting** — Scene headings, characters, dialogue, transitions, and shots detected automatically
+- **Offline support** — Works as a PWA, installable on mobile
+- **Export** — Fountain (.fountain) and PDF with page/scene numbers
+- **Auto-save** — Script saved to localStorage
 
 ## Run Locally
 
-**Prerequisites:**  Node.js
+```bash
+npm install
+npm run dev
+```
 
+## Deploy
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+Push to GitHub and connect to [Netlify](https://netlify.com) — config included.
+
+## Formatting Triggers
+
+| Type | Trigger |
+|------|---------|
+| Scene | `INT.` `EXT.` |
+| Character | ALL CAPS |
+| Dialogue | After character |
+| Parenthetical | `(wrapped)` |
+| Transition | `CUT TO:` `FADE IN:` etc. |
+| Shot | `ANGLE ON` `CLOSE UP` `FLASHBACK` etc. |
