@@ -59,12 +59,100 @@ const saveScriptInfo = (info: ScriptInfo) => {
   }
 };
 
+// Common screenplay transitions
+const TRANSITIONS = [
+  'CUT TO:',
+  'FADE TO:',
+  'FADE IN:',
+  'FADE OUT.',
+  'FADE OUT:',
+  'DISSOLVE TO:',
+  'SMASH CUT TO:',
+  'MATCH CUT TO:',
+  'JUMP CUT TO:',
+  'WIPE TO:',
+  'IRIS IN:',
+  'IRIS OUT:',
+  'FADE TO BLACK.',
+  'FADE TO BLACK:',
+  'FADE TO WHITE.',
+  'FADE TO WHITE:',
+  'CUT TO BLACK.',
+  'CUT TO BLACK:',
+  'TIME CUT:',
+  'FLASH CUT TO:',
+  'QUICK CUT TO:',
+  'INTERCUT:',
+  'INTERCUT WITH:',
+  'BACK TO:',
+  'CONTINUOUS:',
+  'MOMENTS LATER:',
+  'LATER:',
+  'THE END',
+  'THE END.',
+  'END CREDITS',
+  'TITLE CARD:',
+  'SUPER:',
+  'TITLE:',
+  'CHYRON:',
+  'TEXT:',
+];
+
+// Common shot types that should be detected as SHOT block type
+const SHOTS = [
+  'ANGLE ON',
+  'CLOSE ON',
+  'CLOSE UP',
+  'CLOSEUP',
+  'CU -',
+  'ECU -',
+  'EXTREME CLOSE UP',
+  'WIDE SHOT',
+  'WIDE ON',
+  'MEDIUM SHOT',
+  'MED SHOT',
+  'POV',
+  'POV -',
+  'INSERT -',
+  'INSERT:',
+  'FLASHBACK',
+  'FLASH BACK',
+  'END FLASHBACK',
+  'FLASHFORWARD',
+  'FLASH FORWARD',
+  'END FLASHFORWARD',
+  'DREAM SEQUENCE',
+  'END DREAM SEQUENCE',
+  'FANTASY',
+  'END FANTASY',
+  'MONTAGE',
+  'END MONTAGE',
+  'SERIES OF SHOTS',
+  'END SERIES OF SHOTS',
+  'BACK TO SCENE',
+  'BACK TO PRESENT',
+  'RESUME:',
+  'LATER',
+  'MOMENTS LATER',
+  'CONTINUOUS',
+  'SAME TIME',
+  'SPLIT SCREEN',
+  'END SPLIT SCREEN',
+  'FREEZE FRAME',
+  'SLOW MOTION',
+  'END SLOW MOTION',
+  'TIME LAPSE',
+  'STOCK SHOT',
+  'ARCHIVAL FOOTAGE',
+];
+
 // Auto-detect block type based on content
 const detectBlockType = (content: string): BlockType | null => {
   const trimmed = content.trim();
+  const upper = trimmed.toUpperCase();
   
-  // Scene heading: starts with INT., EXT., INT./EXT., or I/E
-  if (/^(INT\.|EXT\.|INT\.\/EXT\.|I\/E)/i.test(trimmed)) {
+  // Scene heading: starts with INT., EXT., INT./EXT., I/E, or EST.
+  if (/^(INT\.|EXT\.|INT\.\/EXT\.|EXT\.\/INT\.|I\/E\.|E\/I\.|INT\s|EXT\s|EST\.)/i.test(trimmed)) {
     return BlockType.SCENE_HEADING;
   }
   
@@ -73,14 +161,23 @@ const detectBlockType = (content: string): BlockType | null => {
     return BlockType.PARENTHETICAL;
   }
   
-  // Transition: ends with TO:
-  if (/TO:$/i.test(trimmed)) {
+  // Transition: check against common transitions list or ends with TO: or OUT. or IN:
+  if (TRANSITIONS.some(t => upper === t || upper === t.replace(/[:.]/g, ''))) {
+    return BlockType.TRANSITION;
+  }
+  if (/TO:$/i.test(trimmed) || /^FADE (IN|OUT)/i.test(trimmed)) {
     return BlockType.TRANSITION;
   }
   
-  // Character: all caps (at least 2 chars, no lowercase)
-  if (trimmed.length >= 2 && /^[A-Z][A-Z0-9\s\.'-]+$/.test(trimmed) && !/[a-z]/.test(trimmed)) {
-    if (trimmed.length <= 30 && !trimmed.includes('. ')) {
+  // Shot: check against common shot types
+  if (SHOTS.some(s => upper.startsWith(s))) {
+    return BlockType.SHOT;
+  }
+  
+  // Character: all caps (at least 2 chars, no lowercase), with optional (V.O.), (O.S.), (O.C.), (CONT'D)
+  const charPattern = /^[A-Z][A-Z0-9\s\.'\-]+(\s*\((V\.O\.|O\.S\.|O\.C\.|CONT'D|CONT\.?|VO|OS|OC)\))?$/;
+  if (trimmed.length >= 2 && charPattern.test(trimmed) && !/[a-z]/.test(trimmed)) {
+    if (trimmed.length <= 40 && !trimmed.includes('. ')) {
       return BlockType.CHARACTER;
     }
   }
@@ -149,27 +246,24 @@ export const Editor: React.FC = () => {
     }
   };
 
-  // Extract known characters and locations for autocomplete
-  const { knownCharacters, knownLocations } = useMemo(() => {
+  // Extract known characters and full scene headings for autocomplete
+  const { knownCharacters, knownSceneHeadings } = useMemo(() => {
     const chars = new Set<string>();
-    const locs = new Set<string>();
+    const scenes = new Set<string>();
 
     blocks.forEach(b => {
       if (b.type === BlockType.CHARACTER && b.content.trim().length > 1) {
         chars.add(b.content.trim().toUpperCase());
       }
-      if (b.type === BlockType.SCENE_HEADING) {
-        const clean = b.content.replace(/^(INT\.|EXT\.|INT\.\/EXT\.|I\/E)\s*/i, '');
-        const locName = clean.split(' - ')[0];
-        if (locName && locName.trim().length > 1) {
-          locs.add(locName.trim().toUpperCase());
-        }
+      if (b.type === BlockType.SCENE_HEADING && b.content.trim().length > 5) {
+        // Store the complete scene heading for suggestions
+        scenes.add(b.content.trim().toUpperCase());
       }
     });
     
     return { 
       knownCharacters: Array.from(chars).sort(), 
-      knownLocations: Array.from(locs).sort() 
+      knownSceneHeadings: Array.from(scenes).sort() 
     };
   }, [blocks]);
 
@@ -183,26 +277,12 @@ export const Editor: React.FC = () => {
     }
 
     if (block.type === BlockType.SCENE_HEADING) {
-      if (val.length < 4 && !val.includes('.')) {
-        return ['INT. ', 'EXT. ', 'INT./EXT. '].filter(p => p.startsWith(val));
-      }
-      
-      const prefixMatch = val.match(/^(INT\.|EXT\.|INT\.\/EXT\.|I\/E)\s*(.*)/);
-      if (prefixMatch) {
-        const [, prefix, currentLoc] = prefixMatch;
-        
-        if (!val.includes(' - ')) {
-          return knownLocations
-            .filter(l => l.startsWith(currentLoc) && l !== currentLoc)
-            .map(l => `${prefix} ${l}`)
-            .slice(0, 4);
-        }
-        
-        if (val.includes(' - ')) {
-          const timePart = val.split(' - ').pop() || '';
-          const times = ['DAY', 'NIGHT', 'CONTINUOUS', 'MOMENTS LATER', 'MORNING', 'EVENING'];
-          return times.filter(t => t.startsWith(timePart) && t !== timePart);
-        }
+      // Only suggest previously used complete scene headings
+      // No suggestions for INT./EXT. prefixes or time of day - just full headings
+      if (val.length >= 4) {
+        return knownSceneHeadings
+          .filter(s => s.startsWith(val) && s !== val)
+          .slice(0, 4);
       }
     }
     
@@ -224,6 +304,17 @@ export const Editor: React.FC = () => {
       
       const idx = blocks.findIndex(b => b.id === id);
       const currentBlock = blocks[idx];
+      const cursorAtStart = (e as any).cursorAtStart === true;
+      
+      // If cursor is at the start of a non-empty block, insert a new block BEFORE
+      if (cursorAtStart) {
+        const newBlock: ScriptBlock = { id: uuidv4(), type: BlockType.ACTION, content: '' };
+        const updatedBlocks = [...blocks];
+        updatedBlocks.splice(idx, 0, newBlock);
+        commitChange(updatedBlocks);
+        setActiveBlockId(newBlock.id);
+        return;
+      }
       
       // If current block is empty CHARACTER, convert it to ACTION instead of creating new line
       // This lets users "break out" of character mode
@@ -326,16 +417,47 @@ Draft date: ${scriptInfo.draftDate || new Date().toLocaleDateString('en-US', { m
     const author = scriptInfo.author || 'Author Name';
     const draftDate = scriptInfo.draftDate || new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
+    // Count scenes for numbering
+    let sceneNumber = 0;
+
     // Build formatted screenplay HTML with title page
+    // Standard screenplay format: 
+    // - Character names: centered, about 4.2" from left edge (2.2" from margin)
+    // - Dialogue: 2.9" from left edge, max 3.5" wide
+    // - Parentheticals: 3.1" from left, max 2.5" wide
     let html = `
 <!DOCTYPE html>
 <html>
 <head>
   <title>${title}</title>
   <style>
-    @page { size: letter; margin: 1in 1in 1in 1.5in; }
+    @page { 
+      size: letter; 
+      margin: 1in 1in 1in 1.5in;
+      @top-right {
+        content: counter(page) ".";
+        font-family: 'Courier New', Courier, monospace;
+        font-size: 12pt;
+      }
+    }
+    @page:first {
+      @top-right {
+        content: "";
+      }
+    }
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: 'Courier New', Courier, monospace; font-size: 12pt; line-height: 1; }
+    body { 
+      font-family: 'Courier New', Courier, monospace; 
+      font-size: 12pt; 
+      line-height: 1.1;
+      counter-reset: page;
+    }
+    
+    /* Page number for browsers that don't support @page */
+    .page-number {
+      position: running(pageNumber);
+      font-size: 12pt;
+    }
     
     /* Title Page */
     .title-page {
@@ -366,14 +488,63 @@ Draft date: ${scriptInfo.draftDate || new Date().toLocaleDateString('en-US', { m
       font-size: 12pt;
     }
     
-    /* Script Content */
-    .scene { text-transform: uppercase; font-weight: bold; margin: 24pt 0 12pt 0; }
-    .action { margin: 12pt 0; }
-    .character { text-transform: uppercase; text-align: center; margin: 24pt 0 0 0; padding-left: 2in; }
-    .dialogue { text-align: left; margin: 0; padding: 0 1.5in 0 1in; max-width: 4in; margin-left: auto; margin-right: auto; }
-    .parenthetical { text-align: left; font-style: normal; margin: 0; padding: 0 1.75in 0 1.25in; max-width: 3in; margin-left: auto; margin-right: auto; }
-    .transition { text-transform: uppercase; text-align: right; margin: 24pt 0; }
-    @media print { body { margin: 0; } }
+    /* Script Content - Standard screenplay format */
+    .script-content {
+      max-width: 6in;
+      margin: 0 auto;
+    }
+    .scene { 
+      text-transform: uppercase; 
+      font-weight: bold; 
+      margin: 24pt 0 12pt 0;
+      display: flex;
+      justify-content: space-between;
+    }
+    .scene-text {
+      flex: 1;
+    }
+    .scene-number {
+      font-weight: bold;
+      min-width: 30pt;
+      text-align: right;
+    }
+    .scene-number-left {
+      font-weight: bold;
+      min-width: 30pt;
+      text-align: left;
+      margin-right: 12pt;
+    }
+    .action { 
+      margin: 12pt 0; 
+    }
+    .character { 
+      text-transform: uppercase; 
+      margin: 18pt 0 0 0;
+      padding-left: 2.5in;
+    }
+    .dialogue { 
+      margin: 0;
+      padding-left: 1.5in;
+      padding-right: 1.5in;
+    }
+    .parenthetical { 
+      margin: 0;
+      padding-left: 2in;
+      padding-right: 2in;
+    }
+    .transition { 
+      text-transform: uppercase; 
+      text-align: right; 
+      margin: 24pt 0; 
+    }
+    .shot {
+      text-transform: uppercase;
+      font-weight: bold;
+      margin: 18pt 0 12pt 0;
+    }
+    @media print { 
+      body { margin: 0; }
+    }
   </style>
 </head>
 <body>
@@ -387,6 +558,7 @@ Draft date: ${scriptInfo.draftDate || new Date().toLocaleDateString('en-US', { m
 </div>
 
 <!-- Script Content -->
+<div class="script-content">
 `;
 
     blocks.forEach(block => {
@@ -397,7 +569,8 @@ Draft date: ${scriptInfo.draftDate || new Date().toLocaleDateString('en-US', { m
       
       switch (block.type) {
         case BlockType.SCENE_HEADING:
-          html += `<div class="scene">${escaped}</div>\n`;
+          sceneNumber++;
+          html += `<div class="scene"><span class="scene-number-left">${sceneNumber}</span><span class="scene-text">${escaped}</span><span class="scene-number">${sceneNumber}</span></div>\n`;
           break;
         case BlockType.ACTION:
           html += `<div class="action">${escaped}</div>\n`;
@@ -415,25 +588,39 @@ Draft date: ${scriptInfo.draftDate || new Date().toLocaleDateString('en-US', { m
         case BlockType.TRANSITION:
           html += `<div class="transition">${escaped}</div>\n`;
           break;
+        case BlockType.SHOT:
+          html += `<div class="shot">${escaped}</div>\n`;
+          break;
         default:
           html += `<div class="action">${escaped}</div>\n`;
       }
     });
 
-    html += `</body></html>`;
+    html += `</div></body></html>`;
 
-    // Open in new window for printing to PDF
-    const printWindow = window.open('', '_blank');
+    // Create a blob and open in new tab for printing
+    const blob = new Blob([html], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const printWindow = window.open(url, '_blank');
+    
     if (printWindow) {
-      printWindow.document.write(html);
-      printWindow.document.close();
-      // Small delay to ensure content is rendered
-      setTimeout(() => {
-        printWindow.focus();
-        printWindow.print();
-      }, 300);
+      printWindow.onload = () => {
+        setTimeout(() => {
+          printWindow.focus();
+          printWindow.print();
+          // Clean up the blob URL after a delay
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }, 500);
+      };
     } else {
-      alert('Please allow popups to export PDF');
+      // Fallback: download the HTML file if popup is blocked
+      const a = document.createElement('a');
+      a.href = url;
+      const filename = (scriptInfo.title || 'script').replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
+      a.download = `${filename}-${new Date().toISOString().slice(0, 10)}.html`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      alert('Popup blocked. HTML file downloaded instead. Open it in a browser and use Print > Save as PDF.');
     }
   };
 

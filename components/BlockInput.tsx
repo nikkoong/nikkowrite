@@ -74,8 +74,12 @@ export const BlockInput: React.FC<BlockInputProps> = ({
     // If user somehow gets a newline in, remove it
     val = val.replace(/\n/g, '');
     
-    // Strict uppercase enforcement for convention
-    if ([BlockType.SCENE_HEADING, BlockType.CHARACTER, BlockType.TRANSITION, BlockType.SHOT].includes(block.type)) {
+    // Only force uppercase for specific block types - NOT action or dialogue
+    // This ensures text stays as typed when converting from character to action
+    if (block.type === BlockType.SCENE_HEADING || 
+        block.type === BlockType.CHARACTER || 
+        block.type === BlockType.TRANSITION || 
+        block.type === BlockType.SHOT) {
       val = val.toUpperCase();
     }
     
@@ -88,6 +92,11 @@ export const BlockInput: React.FC<BlockInputProps> = ({
   const handleKeyDownInternal = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault(); // Always prevent default newline behavior
+      
+      // Pass cursor position info to parent for smart insert
+      const cursorPos = textareaRef.current?.selectionStart ?? 0;
+      (e as any).cursorAtStart = cursorPos === 0 && block.content.length > 0;
+      
       onKeyDown(e, block.id); // Let parent handle creating new block
       return;
     }
@@ -124,7 +133,9 @@ export const BlockInput: React.FC<BlockInputProps> = ({
         className={getStyles()}
         placeholder={block.type === BlockType.SCENE_HEADING ? "INT. LOCATION - DAY" : ""}
         spellCheck={false}
-        autoCapitalize={block.type === BlockType.ACTION || block.type === BlockType.DIALOGUE ? "sentences" : "characters"}
+        autoCapitalize={block.type === BlockType.ACTION || block.type === BlockType.DIALOGUE || block.type === BlockType.PARENTHETICAL ? "sentences" : "characters"}
+        autoComplete="off"
+        autoCorrect="off"
       />
       
       {/* Visual Gutter/Type Indicator (Hidden usually, visible on focus for help) */}
