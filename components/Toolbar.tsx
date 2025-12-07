@@ -1,11 +1,6 @@
 import React, { useState } from 'react';
 import { Download, Undo2, Redo2, HelpCircle, X, FileText, FileDown, ChartPie, Edit3 } from 'lucide-react';
-
-export interface ScriptInfo {
-  title: string;
-  author: string;
-  draftDate: string;
-}
+import { ScriptInfo } from '../types';
 
 interface HeaderProps {
   onExportFountain: () => void;
@@ -17,6 +12,7 @@ interface HeaderProps {
   onScriptInfoChange: (info: ScriptInfo) => void;
   canUndo: boolean;
   canRedo: boolean;
+  onOpenScriptMenu: () => void;
 }
 
 // Help Modal with formatting instructions
@@ -357,6 +353,13 @@ const ScriptInfoModal: React.FC<{
   const [author, setAuthor] = useState(scriptInfo.author);
   const [draftDate, setDraftDate] = useState(scriptInfo.draftDate);
 
+  // Sync local state when scriptInfo changes (e.g., switching scripts)
+  React.useEffect(() => {
+    setTitle(scriptInfo.title);
+    setAuthor(scriptInfo.author);
+    setDraftDate(scriptInfo.draftDate);
+  }, [scriptInfo.title, scriptInfo.author, scriptInfo.draftDate]);
+
   if (!isOpen) return null;
 
   const handleSave = () => {
@@ -454,7 +457,8 @@ export const Header: React.FC<HeaderProps> = ({
   scriptInfo,
   onScriptInfoChange,
   canUndo, 
-  canRedo 
+  canRedo,
+  onOpenScriptMenu
 }) => {
   const [showHelp, setShowHelp] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
@@ -466,9 +470,13 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center justify-between px-2 sm:px-3 py-2">
           {/* Branding & Title */}
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <span className="font-black text-xl tracking-tight text-slate-100 flex-shrink-0 w-6 h-6 flex items-center justify-center bg-purple-600 rounded">
+            <button
+              onClick={onOpenScriptMenu}
+              className="font-black text-xl tracking-tight text-slate-100 flex-shrink-0 w-6 h-6 flex items-center justify-center bg-purple-600 hover:bg-purple-500 active:bg-purple-700 rounded transition-colors"
+              title="Scripts"
+            >
               N
-            </span>
+            </button>
             <button
               onClick={() => setShowScriptInfo(true)}
               className="flex items-center gap-1.5 min-w-0 group flex-1"

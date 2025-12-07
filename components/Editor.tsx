@@ -1,63 +1,84 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import { BlockType, ScriptBlock } from '../types';
+import { BlockType, ScriptBlock, SavedScript, ScriptInfo } from '../types';
 import { BlockInput } from './BlockInput';
-import { Header, ScriptInfo } from './Toolbar';
+import { Header } from './Toolbar';
 import { StatsModal } from './StatsModal';
+import { ScriptMenu } from './ScriptMenu';
+import { parseFountain, extractTitleFromFountain, extractAuthorFromFountain } from '../services/fountainParser';
 
-const STORAGE_KEY = 'nikkowrite_script';
-const SCRIPT_INFO_KEY = 'nikkowrite_script_info';
+const SCRIPTS_KEY = 'nikkowrite_scripts';
+const CURRENT_SCRIPT_KEY = 'nikkowrite_current_script';
 
-// Load blocks from localStorage
-const loadFromStorage = (): ScriptBlock[] | null => {
+// Load all saved scripts from localStorage
+const loadAllScripts = (): SavedScript[] => {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = localStorage.getItem(SCRIPTS_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed;
       }
     }
   } catch (e) {
-    console.error('Failed to load from storage:', e);
+    console.error('Failed to load scripts:', e);
   }
-  return null;
+  return [];
 };
 
-// Save blocks to localStorage
-const saveToStorage = (blocks: ScriptBlock[]) => {
+// Save all scripts to localStorage
+const saveAllScripts = (scripts: SavedScript[]) => {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(blocks));
+    localStorage.setItem(SCRIPTS_KEY, JSON.stringify(scripts));
   } catch (e) {
-    console.error('Failed to save to storage:', e);
+    console.error('Failed to save scripts:', e);
   }
 };
 
-// Load script info from localStorage
-const loadScriptInfo = (): ScriptInfo => {
+// Load current script ID from localStorage
+const loadCurrentScriptId = (): string | null => {
   try {
-    const saved = localStorage.getItem(SCRIPT_INFO_KEY);
-    if (saved) {
-      return JSON.parse(saved);
-    }
+    return localStorage.getItem(CURRENT_SCRIPT_KEY);
   } catch (e) {
-    console.error('Failed to load script info:', e);
+    return null;
   }
-  return {
-    title: 'Untitled Screenplay',
-    author: '',
-    draftDate: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
-  };
 };
 
-// Save script info to localStorage
-const saveScriptInfo = (info: ScriptInfo) => {
+// Save current script ID to localStorage
+const saveCurrentScriptId = (id: string) => {
   try {
-    localStorage.setItem(SCRIPT_INFO_KEY, JSON.stringify(info));
+    localStorage.setItem(CURRENT_SCRIPT_KEY, id);
   } catch (e) {
-    console.error('Failed to save script info:', e);
+    console.error('Failed to save current script ID:', e);
   }
 };
+
+// Generate unique title (avoid conflicts)
+const generateUniqueTitle = (baseTitle: string, existingTitles: string[]): string => {
+  const lowerTitles = existingTitles.map(t => t.toLowerCase());
+  
+  if (!lowerTitles.includes(baseTitle.toLowerCase())) {
+    return baseTitle;
+  }
+  
+  let counter = 2;
+  while (lowerTitles.includes(`${baseTitle.toLowerCase()} ${counter}`)) {
+    counter++;
+  }
+  return `${baseTitle} ${counter}`;
+};
+
+// Create default starting blocks
+const createDefaultBlocks = (): ScriptBlock[] => [
+  { id: uuidv4(), type: BlockType.ACTION, content: '' }
+];
+
+// Create default script info
+const createDefaultScriptInfo = (title: string = 'Untitled Screenplay'): ScriptInfo => ({
+  title,
+  author: '',
+  draftDate: ''
+});
 
 // Common screenplay transitions
 const TRANSITIONS = [
@@ -186,35 +207,226 @@ const detectBlockType = (content: string): BlockType | null => {
 };
 
 export const Editor: React.FC = () => {
-  const [blocks, setBlocks] = useState<ScriptBlock[]>(() => {
-    const saved = loadFromStorage();
-    if (saved) return saved;
+  // Multi-script state
+  const [savedScripts, setSavedScripts] = useState<SavedScript[]>(() => loadAllScripts());
+  const [currentScriptId, setCurrentScriptId] = useState<string | null>(() => loadCurrentScriptId());
+  const [showScriptMenu, setShowScriptMenu] = useState(false);
+  
+  // Get current script or create initial one
+  const getCurrentScript = (): SavedScript => {
+    const existing = savedScripts.find(s => s.id === currentScriptId);
+    if (existing) return existing;
     
-    return [
-      { id: uuidv4(), type: BlockType.SCENE_HEADING, content: 'INT. COFFEE SHOP - DAY' },
-      { id: uuidv4(), type: BlockType.ACTION, content: 'Rain patters against the window. The espresso machine HISSES.' },
-      { id: uuidv4(), type: BlockType.CHARACTER, content: 'BARISTA' },
-      { id: uuidv4(), type: BlockType.DIALOGUE, content: 'Order for James?' }
-    ];
-  });
+    // Create initial script if none exists
+    const newId = uuidv4();
+    const newScript: SavedScript = {
+      id: newId,
+      info: createDefaultScriptInfo(),
+      blocks: createDefaultBlocks(),
+      lastModified: Date.now()
+    };
+    return newScript;
+  };
+  
+  const currentScript = getCurrentScript();
+  
+  const [blocks, setBlocks] = useState<ScriptBlock[]>(currentScript.blocks);
+  const [scriptInfo, setScriptInfo] = useState<ScriptInfo>(currentScript.info);
   
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
   const [history, setHistory] = useState<ScriptBlock[][]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [showStats, setShowStats] = useState(false);
-  const [scriptInfo, setScriptInfo] = useState<ScriptInfo>(loadScriptInfo);
 
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Save to localStorage whenever blocks change
+  // Initialize: create first script if none exist
   useEffect(() => {
-    saveToStorage(blocks);
-  }, [blocks]);
+    if (savedScripts.length === 0) {
+      const newId = uuidv4();
+      const newScript: SavedScript = {
+        id: newId,
+        info: createDefaultScriptInfo(),
+        blocks: createDefaultBlocks(),
+        lastModified: Date.now()
+      };
+      setSavedScripts([newScript]);
+      setCurrentScriptId(newId);
+      saveAllScripts([newScript]);
+      saveCurrentScriptId(newId);
+    } else if (!currentScriptId || !savedScripts.find(s => s.id === currentScriptId)) {
+      // Set to most recent script
+      const mostRecent = savedScripts.sort((a, b) => b.lastModified - a.lastModified)[0];
+      setCurrentScriptId(mostRecent.id);
+      setBlocks(mostRecent.blocks);
+      setScriptInfo(mostRecent.info);
+      saveCurrentScriptId(mostRecent.id);
+    }
+  }, []);
 
-  // Save script info whenever it changes
+  // Save current script whenever blocks or scriptInfo change
   useEffect(() => {
-    saveScriptInfo(scriptInfo);
-  }, [scriptInfo]);
+    if (!currentScriptId) return;
+    
+    const updatedScripts = savedScripts.map(s => 
+      s.id === currentScriptId 
+        ? { ...s, blocks, info: scriptInfo, lastModified: Date.now() }
+        : s
+    );
+    
+    // If current script doesn't exist in savedScripts, add it
+    if (!savedScripts.find(s => s.id === currentScriptId)) {
+      const newScript: SavedScript = {
+        id: currentScriptId,
+        info: scriptInfo,
+        blocks,
+        lastModified: Date.now()
+      };
+      updatedScripts.push(newScript);
+    }
+    
+    setSavedScripts(updatedScripts);
+    saveAllScripts(updatedScripts);
+  }, [blocks, scriptInfo, currentScriptId]);
+
+  // Handle script info changes with uniqueness check
+  const handleScriptInfoChange = (newInfo: ScriptInfo) => {
+    // Check for title uniqueness
+    const existingTitles = savedScripts
+      .filter(s => s.id !== currentScriptId)
+      .map(s => s.info.title);
+    
+    if (existingTitles.some(t => t.toLowerCase() === newInfo.title.toLowerCase())) {
+      newInfo = { ...newInfo, title: generateUniqueTitle(newInfo.title, existingTitles) };
+    }
+    
+    setScriptInfo(newInfo);
+  };
+
+  // Handle new script
+  const handleNewScript = () => {
+    const existingTitles = savedScripts.map(s => s.info.title);
+    const title = generateUniqueTitle('Untitled Screenplay', existingTitles);
+    
+    const newId = uuidv4();
+    const newScript: SavedScript = {
+      id: newId,
+      info: createDefaultScriptInfo(title),
+      blocks: createDefaultBlocks(),
+      lastModified: Date.now()
+    };
+    
+    const updatedScripts = [...savedScripts, newScript];
+    setSavedScripts(updatedScripts);
+    saveAllScripts(updatedScripts);
+    
+    setCurrentScriptId(newId);
+    saveCurrentScriptId(newId);
+    
+    setBlocks(newScript.blocks);
+    setScriptInfo(newScript.info);
+    setHistory([newScript.blocks]);
+    setHistoryIndex(0);
+    setActiveBlockId(newScript.blocks[0]?.id || null);
+  };
+
+  // Handle load script
+  const handleLoadScript = (id: string) => {
+    const script = savedScripts.find(s => s.id === id);
+    if (!script) return;
+    
+    setCurrentScriptId(id);
+    saveCurrentScriptId(id);
+    
+    setBlocks(script.blocks);
+    setScriptInfo(script.info);
+    setHistory([script.blocks]);
+    setHistoryIndex(0);
+    setActiveBlockId(script.blocks[0]?.id || null);
+  };
+
+  // Handle delete script
+  const handleDeleteScript = (id: string) => {
+    let updatedScripts = savedScripts.filter(s => s.id !== id);
+    
+    // If deleting current script, switch to another or create new
+    if (id === currentScriptId) {
+      if (updatedScripts.length > 0) {
+        const mostRecent = [...updatedScripts].sort((a, b) => b.lastModified - a.lastModified)[0];
+        setCurrentScriptId(mostRecent.id);
+        saveCurrentScriptId(mostRecent.id);
+        setBlocks(mostRecent.blocks);
+        setScriptInfo(mostRecent.info);
+        setHistory([mostRecent.blocks]);
+        setHistoryIndex(0);
+        setActiveBlockId(mostRecent.blocks[0]?.id || null);
+      } else {
+        // Create new script inline to avoid race condition
+        const existingTitles = updatedScripts.map(s => s.info.title);
+        const title = generateUniqueTitle('Untitled Screenplay', existingTitles);
+        const newId = uuidv4();
+        const newScript: SavedScript = {
+          id: newId,
+          info: createDefaultScriptInfo(title),
+          blocks: createDefaultBlocks(),
+          lastModified: Date.now()
+        };
+        updatedScripts = [newScript];
+        
+        setCurrentScriptId(newId);
+        saveCurrentScriptId(newId);
+        setBlocks(newScript.blocks);
+        setScriptInfo(newScript.info);
+        setHistory([newScript.blocks]);
+        setHistoryIndex(0);
+        setActiveBlockId(newScript.blocks[0]?.id || null);
+      }
+    }
+    
+    setSavedScripts(updatedScripts);
+    saveAllScripts(updatedScripts);
+  };
+
+  // Handle import Fountain file
+  const handleImportFountain = (content: string, filename: string) => {
+    const parsedBlocks = parseFountain(content);
+    
+    // Extract title from content or use filename
+    let title = extractTitleFromFountain(content);
+    if (!title) {
+      title = filename.replace(/\.(fountain|txt)$/i, '').replace(/[_-]/g, ' ');
+    }
+    
+    const existingTitles = savedScripts.map(s => s.info.title);
+    title = generateUniqueTitle(title, existingTitles);
+    
+    const author = extractAuthorFromFountain(content) || '';
+    
+    const newId = uuidv4();
+    const newScript: SavedScript = {
+      id: newId,
+      info: {
+        title,
+        author,
+        draftDate: ''
+      },
+      blocks: parsedBlocks.length > 0 ? parsedBlocks : createDefaultBlocks(),
+      lastModified: Date.now()
+    };
+    
+    const updatedScripts = [...savedScripts, newScript];
+    setSavedScripts(updatedScripts);
+    saveAllScripts(updatedScripts);
+    
+    setCurrentScriptId(newId);
+    saveCurrentScriptId(newId);
+    
+    setBlocks(newScript.blocks);
+    setScriptInfo(newScript.info);
+    setHistory([newScript.blocks]);
+    setHistoryIndex(0);
+    setActiveBlockId(newScript.blocks[0]?.id || null);
+  };
 
   // History Management
   const saveToHistory = useCallback((newBlocks: ScriptBlock[]) => {
@@ -664,9 +876,21 @@ Draft date: ${scriptInfo.draftDate || new Date().toLocaleDateString('en-US', { m
         onRedo={handleRedo}
         onStats={() => setShowStats(true)}
         scriptInfo={scriptInfo}
-        onScriptInfoChange={setScriptInfo}
+        onScriptInfoChange={handleScriptInfoChange}
         canUndo={historyIndex > 0}
         canRedo={historyIndex < history.length - 1}
+        onOpenScriptMenu={() => setShowScriptMenu(true)}
+      />
+
+      <ScriptMenu
+        isOpen={showScriptMenu}
+        onClose={() => setShowScriptMenu(false)}
+        savedScripts={savedScripts}
+        currentScriptId={currentScriptId}
+        onNewScript={handleNewScript}
+        onLoadScript={handleLoadScript}
+        onDeleteScript={handleDeleteScript}
+        onImportFountain={handleImportFountain}
       />
 
       <StatsModal

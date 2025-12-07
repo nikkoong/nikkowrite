@@ -13,3 +13,16 @@ export interface ScriptBlock {
   type: BlockType;
   content: string;
 }
+
+export interface ScriptInfo {
+  title: string;
+  author: string;
+  draftDate: string;
+}
+
+export interface SavedScript {
+  id: string;
+  info: ScriptInfo;
+  blocks: ScriptBlock[];
+  lastModified: number; // timestamp
+}
