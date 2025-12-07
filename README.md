@@ -18,7 +18,7 @@ npm run dev
 
 ## Deploy
 
-Push to GitHub and connect to [Netlify](https://netlify.com) — config included.
+Push to Github and deploy to Vercel. See demo version at [https://nikkowrite.vercel.app/](https://nikkowrite.vercel.app/).
 
 ## Formatting Triggers
 
