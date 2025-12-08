@@ -138,8 +138,8 @@ export const BlockInput: React.FC<BlockInputProps> = ({
         autoCorrect="off"
       />
       
-      {/* Visual Gutter/Type Indicator (Hidden usually, visible on focus for help) */}
-      <div className="absolute left-1 top-2 opacity-0 group-focus-within:opacity-20 text-[9px] uppercase font-sans tracking-tighter text-slate-500 select-none transition-opacity">
+      {/* Visual Gutter/Type Indicator */}
+      <div className="absolute left-1 top-2 opacity-0 group-focus-within:opacity-50 text-[10px] uppercase font-sans font-medium tracking-tight text-purple-500 dark:text-purple-400 select-none transition-opacity">
         {block.type.substring(0, 3)}
       </div>
     </div>

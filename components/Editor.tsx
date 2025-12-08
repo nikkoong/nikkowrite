@@ -673,13 +673,14 @@ Draft date: ${scriptInfo.draftDate || new Date().toLocaleDateString('en-US', { m
     
     /* Title Page */
     .title-page {
-      height: 100vh;
+      min-height: 9in;
       display: flex;
       flex-direction: column;
       justify-content: center;
       align-items: center;
       text-align: center;
       page-break-after: always;
+      break-after: page;
     }
     .title-page .title {
       font-size: 14pt;
@@ -698,6 +699,13 @@ Draft date: ${scriptInfo.draftDate || new Date().toLocaleDateString('en-US', { m
     }
     .title-page .draft-date {
       font-size: 12pt;
+    }
+    
+    @media print {
+      .title-page {
+        height: 100%;
+        min-height: 0;
+      }
     }
     
     /* Script Content - Standard screenplay format */
@@ -904,7 +912,19 @@ Draft date: ${scriptInfo.draftDate || new Date().toLocaleDateString('en-US', { m
         ref={containerRef}
         className="flex-1 overflow-y-auto no-scrollbar bg-[#1a1a1a]"
       >
-        <div className="max-w-3xl mx-auto min-h-[90vh] bg-[#fcfcfc] dark:bg-[#111] shadow-2xl pt-8 pb-32 px-2 transition-colors duration-500">
+        <div className="max-w-3xl mx-auto min-h-[90vh] bg-[#fcfcfc] dark:bg-[#111] shadow-2xl pt-8 pb-32 px-2 transition-colors duration-500 relative">
+          {/* Placeholder for empty script */}
+          {blocks.length === 1 && !blocks[0].content && !activeBlockId && (
+            <div 
+              onClick={() => setActiveBlockId(blocks[0].id)}
+              className="absolute top-8 left-0 right-0 px-4 md:px-16 lg:px-24 cursor-text pointer-events-auto"
+            >
+              <div className="text-slate-400/40 dark:text-slate-600/40 font-screenplay text-[17px] leading-relaxed uppercase font-bold">
+                INT. YOUR FIRST SCENE HERE - NIGHT
+              </div>
+            </div>
+          )}
+          
           {blocks.map((block) => (
             <BlockInput
               key={block.id}
