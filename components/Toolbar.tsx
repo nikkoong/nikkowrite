@@ -38,7 +38,10 @@ const HelpModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen,
         <div className="overflow-y-auto p-4 space-y-5 text-sm">
           
           <p className="text-neutral-300">
-            NikkoWrite automatically detects formatting based on what you type. Just write naturally and press <span className="bg-neutral-800 px-2 py-0.5 rounded font-mono text-purple-400">Enter</span> to go to the next line.
+            NikkoWrite is a mobile-first, offline-only screenwriting app. It automatically detects formatting based on what you type. Just write naturally and press <span className="bg-neutral-800 px-2 py-0.5 rounded font-mono text-purple-400">Enter</span> to go to the next line.
+          </p>
+          <p className="text-neutral-300">
+            Write on the subway or plane without worry, your scripts are saved locally on your device.
           </p>
 
           <div className="space-y-4">
@@ -127,7 +130,7 @@ const HelpModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen,
           <div className="bg-purple-900/30 border border-purple-800/50 rounded-xl p-3">
             <div className="text-purple-300 font-bold text-xs uppercase mb-1">💡 Tips</div>
             <ul className="text-purple-200/80 text-xs space-y-1 list-disc list-inside">
-              <li>Press <span className="font-mono bg-purple-900/50 px-1 rounded">Enter</span> on an empty character line to switch to action</li>
+              <li>Press <span className="font-mono bg-purple-900/50 px-1 rounded">Enter</span> on an empty character line to switch to an action block.</li>
               <li>Your script is saved automatically between sessions</li>
             </ul>
           </div>
