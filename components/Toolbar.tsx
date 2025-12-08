@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Undo2, Redo2, HelpCircle, X, FileText, FileDown, ChartPie, Edit3 } from 'lucide-react';
 import { ScriptInfo } from '../types';
+import { version } from '../package.json';
 
 interface HeaderProps {
   onExportFountain: () => void;
@@ -38,7 +39,7 @@ const HelpModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen,
         <div className="overflow-y-auto p-4 space-y-5 text-sm">
           
           <p className="text-neutral-300">
-            NikkoWrite is a mobile-first, offline-only screenwriting app. It automatically detects formatting based on what you type. Just write naturally and press <span className="bg-neutral-800 px-2 py-0.5 rounded font-mono text-purple-400">Enter</span> to go to the next line.
+            NikkoWrite {version} is a mobile-first, offline-only screenwriting app. It automatically detects formatting based on what you type. Just write naturally and press <span className="bg-neutral-800 px-2 py-0.5 rounded font-mono text-purple-400">Enter</span> to go to the next line.
           </p>
           <p className="text-neutral-300">
             Write on the subway or plane without worry, your scripts are saved locally on your device.
