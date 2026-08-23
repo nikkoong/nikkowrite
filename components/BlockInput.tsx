@@ -1,6 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { X, Lightbulb } from 'lucide-react';
 import { BlockType, ScriptBlock } from '../types';
-import { BLOCK_TYPE_LABELS, computeGhostCompletion, isUppercaseType } from '../services/screenplayRules';
+import {
+  BLOCK_TYPE_LABELS,
+  computeGhostCompletion,
+  isUppercaseType,
+} from '../services/screenplayRules';
+import {
+  BLOCK_TYPE_LESSONS,
+  hasSeenLesson,
+  markLessonSeen,
+} from '../services/lessons';
 import ElementTypePicker from './ElementTypePicker';
 
 interface BlockInputProps {
@@ -31,6 +41,24 @@ export const BlockInput: React.FC<BlockInputProps> = ({
   // Content snapshot for which the ghost was last dismissed (Escape/arrows/etc.).
   // The ghost returns automatically once content moves past that snapshot.
   const [ghostDismissedAt, setGhostDismissedAt] = useState<string | null>(null);
+  // First-time micro-lesson: which type's lesson was shown this session and
+  // whether the user dismissed it. Visibility is derived at render time (no
+  // setState in effects); marking seen happens in the focus/picker event path.
+  const [lessonShownFor, setLessonShownFor] = useState<BlockType | null>(null);
+  const [lessonDismissedFor, setLessonDismissedFor] = useState<BlockType | null>(null);
+
+  const showLesson =
+    isActive && lessonShownFor === block.type && lessonDismissedFor !== block.type;
+
+  // Event path for showing a lesson: called on focus (and type override) of a
+  // block whose lesson has not been seen yet. Marks it seen immediately so the
+  // lesson shows once per type per browser, then renders via derived state.
+  const maybeShowLesson = (type: BlockType) => {
+    if (!hasSeenLesson(window.localStorage, type)) {
+      markLessonSeen(window.localStorage, type);
+      setLessonShownFor(type);
+    }
+  };
 
   // Inline ghost completion: derived from the top suggestion candidate.
   const ghost =
@@ -194,7 +222,23 @@ export const BlockInput: React.FC<BlockInputProps> = ({
 
   return (
     <div className="relative group px-4 md:px-16 lg:px-24" data-block-id={block.id}>
-       
+
+      {/* First-time format lesson */}
+      {showLesson && (
+        <div className="absolute left-0 top-6 z-40 max-w-sm flex items-start gap-2 bg-purple-900/90 backdrop-blur-sm text-purple-50 text-xs rounded-lg px-3 py-2 shadow-lg border border-purple-700">
+          <Lightbulb size={14} className="mt-0.5 flex-shrink-0 text-purple-300" />
+          <p className="flex-1">{BLOCK_TYPE_LESSONS[block.type]}</p>
+          <button
+            type="button"
+            onClick={() => setLessonDismissedFor(block.type)}
+            aria-label="Dismiss tip"
+            className="p-0.5 text-purple-300 hover:text-white flex-shrink-0 transition-colors"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {/* Autocomplete Overlay */}
       {isActive && suggestions.length > 0 && (
           <div className="absolute top-full left-0 right-0 z-20 flex justify-center pointer-events-none">
@@ -227,6 +271,7 @@ export const BlockInput: React.FC<BlockInputProps> = ({
         aria-autocomplete={ghost ? 'inline' : undefined}
         onFocus={() => {
           setPickerOpen(false);
+          maybeShowLesson(block.type);
           onFocus(block.id);
         }}
         rows={1}
@@ -268,6 +313,11 @@ export const BlockInput: React.FC<BlockInputProps> = ({
           onSelect={type => {
             setPickerOpen(false);
             onTypeOverride(block.id, type);
+            if (type !== block.type) {
+              // Type override on the active block: its own lesson may be
+              // unseen. State lands before/with the block.type prop update.
+              maybeShowLesson(type);
+            }
           }}
           onClose={() => setPickerOpen(false)}
         />
