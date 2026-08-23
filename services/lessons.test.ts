@@ -8,7 +8,7 @@ import {
 import { BlockType } from '../types';
 
 function fakeStorage(): MinimalStorage {
-  let data: Record<string, string> = {};
+  const data: Record<string, string> = {};
   return {
     getItem: key => data[key] ?? null,
     setItem: (key, value) => {
