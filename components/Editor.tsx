@@ -7,6 +7,7 @@ import { StatsModal } from './StatsModal';
 import { ScriptMenu } from './ScriptMenu';
 import { parseFountain, extractTitleFromFountain, extractAuthorFromFountain, extractDraftDateFromFountain } from '../services/fountainParser';
 import { detectBlockType, isUppercaseType } from '../services/screenplayRules';
+import { withTypeOverride, withEditedContent } from '../services/blocks';
 import {
   downloadFountainFile,
   buildPrintableHtml,
@@ -401,7 +402,7 @@ export const Editor: React.FC = () => {
   // Typing: coalesced history entries so each burst of edits in a block is one undo step
   const updateBlock = useCallback(
     (id: string, content: string) => {
-      const updated = blocks.map(b => (b.id === id ? { ...b, content } : b));
+      const updated = withEditedContent(blocks, id, content);
       setBlocks(updated);
       commitHistory(updated, id);
     },
@@ -447,7 +448,8 @@ export const Editor: React.FC = () => {
         return;
       }
 
-      const detectedType = detectBlockType(currentBlock.content);
+      const detectedType =
+        currentBlock.locked ? null : detectBlockType(currentBlock.content);
       const updatedBlocks = [...blocks];
 
       if (detectedType && detectedType !== currentBlock.type) {
@@ -532,6 +534,17 @@ export const Editor: React.FC = () => {
       setActiveBlockId(inserted?.id || null);
     }
   };
+
+  // Manual element override: sets the type and locks it against auto-detection.
+  // The lock clears automatically the next time the block's text is edited.
+  const handleTypeOverride = useCallback(
+    (blockId: string, type: BlockType) => {
+      const updated = withTypeOverride(blocks, blockId, type);
+      commitChange(updated);
+      setActiveBlockId(blockId);
+    },
+    [blocks, commitChange]
+  );
 
   // Multi-line paste: first line fills the current block, each following line
   // becomes its own block, auto-typed with dialogue flowing after cues.
@@ -652,6 +665,7 @@ export const Editor: React.FC = () => {
               onFocus={setActiveBlockId}
               onSuggestionSelect={(text) => handleSuggestionSelect(block.id, text)}
               onPasteLines={handlePasteLines}
+              onTypeOverride={handleTypeOverride}
             />
           ))}
         </div>

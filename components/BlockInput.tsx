@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BlockType, ScriptBlock } from '../types';
-import { isUppercaseType } from '../services/screenplayRules';
+import { BLOCK_TYPE_LABELS, isUppercaseType } from '../services/screenplayRules';
+import ElementTypePicker from './ElementTypePicker';
 
 interface BlockInputProps {
   block: ScriptBlock;
@@ -11,6 +12,7 @@ interface BlockInputProps {
   onFocus: (id: string) => void;
   onSuggestionSelect: (text: string) => void;
   onPasteLines?: (id: string, lines: string[]) => void;
+  onTypeOverride?: (id: string, type: BlockType) => void;
 }
 
 export const BlockInput: React.FC<BlockInputProps> = ({
@@ -21,9 +23,11 @@ export const BlockInput: React.FC<BlockInputProps> = ({
   onKeyDown,
   onFocus,
   onSuggestionSelect,
-  onPasteLines
+  onPasteLines,
+  onTypeOverride
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   // Auto-resize textarea
   const adjustHeight = () => {
@@ -143,7 +147,10 @@ export const BlockInput: React.FC<BlockInputProps> = ({
         onChange={handleChange}
         onKeyDown={handleKeyDownInternal}
         onPaste={handlePaste}
-        onFocus={() => onFocus(block.id)}
+        onFocus={() => {
+          setPickerOpen(false);
+          onFocus(block.id);
+        }}
         rows={1}
         aria-label={`${block.type.charAt(0)}${block.type.slice(1).toLowerCase().replace('_', ' ')} line`}
         className={getStyles()}
@@ -154,10 +161,39 @@ export const BlockInput: React.FC<BlockInputProps> = ({
         autoCorrect="off"
       />
       
-      {/* Visual Gutter/Type Indicator */}
-      <div className="absolute left-1 top-2 opacity-0 group-focus-within:opacity-50 text-[10px] uppercase font-sans font-medium tracking-tight text-purple-500 dark:text-purple-400 select-none transition-opacity">
+      {/* Visual Gutter/Type Indicator - tap to change element type */}
+      <button
+        type="button"
+        onClick={() => onTypeOverride && setPickerOpen(v => !v)}
+        disabled={!onTypeOverride}
+        aria-label={
+          onTypeOverride
+            ? `Change element type, currently ${BLOCK_TYPE_LABELS[block.type]}${block.locked ? ', manually set' : ''}`
+            : `Element type: ${BLOCK_TYPE_LABELS[block.type]}`
+        }
+        title={
+          block.locked
+            ? `${BLOCK_TYPE_LABELS[block.type]} (set manually)`
+            : `${BLOCK_TYPE_LABELS[block.type]} - tap to change`
+        }
+        className={`absolute left-1 top-2 text-[10px] uppercase font-sans font-medium tracking-tight select-none transition-opacity ${
+          pickerOpen && isActive ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-60'
+        } ${block.locked ? 'text-amber-500 dark:text-amber-400' : 'text-purple-500 dark:text-purple-400'}`}
+      >
         {block.type.substring(0, 3)}
-      </div>
+        {block.locked ? '*' : ''}
+      </button>
+
+      {pickerOpen && isActive && onTypeOverride && (
+        <ElementTypePicker
+          currentType={block.type}
+          onSelect={type => {
+            setPickerOpen(false);
+            onTypeOverride(block.id, type);
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
     </div>
   );
 };
