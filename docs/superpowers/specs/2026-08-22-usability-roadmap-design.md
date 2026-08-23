@@ -1,9 +1,17 @@
 # NIKKOWRITE Usability Roadmap
 
 **Date:** 2026-08-22
-**Status:** Approved brainstorm → awaiting implementation planning
+**Status:** Approved brainstorm → implementation scoped to 2.1, 2.4, 2.9
 **Scope:** All usability improvements for v1.x — local-only, no backend, no accounts, no AI APIs
 **Primary user:** New/aspiring screenwriters on mobile or desktop who need the app to teach format as they write and never lose their work
+
+## Selected Scope (2026-08-22)
+
+First implementation batch drawn from Pillar 2:
+
+- **2.1 Manual element override** — gutter badge becomes a tappable button opening an element picker; adds a `locked` flag on the block so auto-detection skips it until the text is edited again; exports use the set type.
+- **2.4 First-time micro-lessons** — one-line tooltip per block type, shown once (per type, per browser) when a block of that type is focused; dismissed by tap/X; stored in localStorage; suppressed inside modals.
+- **2.9 Inline ghost autocomplete** — character/scene completion rendered as *selected text inside the textarea* (classic append-and-select trick — works with centered monospace layout, no pixel math); Tab or tap-chip accepts, typing overwrites. Existing suggestion chips remain for touch users.
 
 ---
 
