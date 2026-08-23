@@ -38,6 +38,11 @@ export const BlockInput: React.FC<BlockInputProps> = ({
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // When the gutter badge activates an unfocused block, the focus effect on
+  // the textarea fires synchronously; this flag lets that one programmatic
+  // focus skip the picker-close so a single badge tap ends with the picker
+  // visible.
+  const keepPickerOnFocusRef = useRef(false);
   // Content snapshot for which the ghost was last dismissed (Escape/arrows/etc.).
   // The ghost returns automatically once content moves past that snapshot.
   const [ghostDismissedAt, setGhostDismissedAt] = useState<string | null>(null);
@@ -276,7 +281,11 @@ export const BlockInput: React.FC<BlockInputProps> = ({
         }}
         aria-autocomplete={ghost ? 'inline' : undefined}
         onFocus={() => {
-          setPickerOpen(false);
+          if (keepPickerOnFocusRef.current) {
+            keepPickerOnFocusRef.current = false;
+          } else {
+            setPickerOpen(false);
+          }
           maybeShowLesson(block.type);
           onFocus(block.id);
         }}
@@ -293,7 +302,19 @@ export const BlockInput: React.FC<BlockInputProps> = ({
       {/* Visual Gutter/Type Indicator - tap to change element type */}
       <button
         type="button"
-        onClick={() => onTypeOverride && setPickerOpen(v => !v)}
+        onClick={() => {
+          if (!onTypeOverride) return;
+          if (!isActive) {
+            // One gesture: activate the block, then open the picker. The
+            // textarea's focus effect (from becoming active) must not close
+            // the picker we are about to open.
+            keepPickerOnFocusRef.current = true;
+            onFocus(block.id);
+            setPickerOpen(true);
+          } else {
+            setPickerOpen(v => !v);
+          }
+        }}
         disabled={!onTypeOverride}
         aria-label={
           onTypeOverride

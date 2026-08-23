@@ -522,7 +522,7 @@ export const Editor: React.FC = () => {
     const idx = blocks.findIndex(b => b.id === blockId);
     const currentBlock = blocks[idx];
 
-    const updatedBlocks = blocks.map(b => b.id === blockId ? { ...b, content: text } : b);
+    const updatedBlocks = withEditedContent(blocks, blockId, text);
 
     if (currentBlock.type === BlockType.CHARACTER) {
       const newBlock: ScriptBlock = { id: uuidv4(), type: BlockType.DIALOGUE, content: '' };
@@ -554,7 +554,7 @@ export const Editor: React.FC = () => {
 
     const updated = [...blocks];
     const firstType = detectBlockType(lines[0]) ?? updated[idx].type;
-    updated[idx] = { ...updated[idx], type: firstType, content: lines[0] };
+    updated[idx] = { ...updated[idx], type: firstType, content: lines[0], locked: false };
 
     let prevType = firstType;
     let cursor = idx + 1;
