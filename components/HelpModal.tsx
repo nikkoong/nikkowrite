@@ -129,6 +129,8 @@ const HelpModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen,
               <li>Your script is saved automatically between sessions</li>
               <li>Paste multi-line text and each line becomes its own formatted element</li>
               <li>Use <span className="font-mono bg-purple-900/50 px-1 rounded">Cmd/Ctrl+Z</span> to undo, <span className="font-mono bg-purple-900/50 px-1 rounded">Cmd/Ctrl+Shift+Z</span> to redo</li>
+              <li>Tap the small element label at the left edge of a line to change its type manually.</li>
+              <li>Press <span className="font-mono bg-purple-900/50 px-1 rounded">Tab</span> to accept a grey name suggestion while typing.</li>
             </ul>
           </div>
 
