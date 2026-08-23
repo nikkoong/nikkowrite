@@ -12,6 +12,11 @@ export interface ScriptBlock {
   id: string;
   type: BlockType;
   content: string;
+  /**
+   * True when the writer manually set this element type.
+   * Locked blocks skip auto-detection until their content is edited again.
+   */
+  locked?: boolean;
 }
 
 export interface ScriptInfo {
