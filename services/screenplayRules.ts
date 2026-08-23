@@ -192,3 +192,14 @@ export function computeGhostCompletion(
   });
   return match ? match.toUpperCase().slice(upper.length) : null;
 }
+
+/** Human-readable names for each element type. */
+export const BLOCK_TYPE_LABELS: Record<BlockType, string> = {
+  [BlockType.SCENE_HEADING]: 'Scene Heading',
+  [BlockType.ACTION]: 'Action',
+  [BlockType.CHARACTER]: 'Character',
+  [BlockType.DIALOGUE]: 'Dialogue',
+  [BlockType.PARENTHETICAL]: 'Parenthetical',
+  [BlockType.TRANSITION]: 'Transition',
+  [BlockType.SHOT]: 'Shot',
+};
