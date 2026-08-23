@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BlockType, ScriptBlock } from '../types';
-import { BLOCK_TYPE_LABELS, isUppercaseType } from '../services/screenplayRules';
+import { BLOCK_TYPE_LABELS, computeGhostCompletion, isUppercaseType } from '../services/screenplayRules';
 import ElementTypePicker from './ElementTypePicker';
 
 interface BlockInputProps {
@@ -28,6 +28,15 @@ export const BlockInput: React.FC<BlockInputProps> = ({
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Content snapshot for which the ghost was last dismissed (Escape/arrows/etc.).
+  // The ghost returns automatically once content moves past that snapshot.
+  const [ghostDismissedAt, setGhostDismissedAt] = useState<string | null>(null);
+
+  // Inline ghost completion: derived from the top suggestion candidate.
+  const ghost =
+    isActive && ghostDismissedAt !== block.content
+      ? computeGhostCompletion(block.content, suggestions)
+      : null;
 
   // Auto-resize textarea
   const adjustHeight = () => {
@@ -39,7 +48,31 @@ export const BlockInput: React.FC<BlockInputProps> = ({
 
   useEffect(() => {
     adjustHeight();
-  }, [block.content, block.type]);
+  }, [block.content, block.type, ghost]);
+
+  // Reflect ghost state in the DOM. While a ghost is showing, the textarea's
+  // live value is block.content + ghost with the ghost portion selected, so a
+  // keystroke replaces exactly the suggestion. Applied in a zero-timeout
+  // task because React's post-change-event controlled-value restoration
+  // re-enforces block.content after effects run and would wipe a synchronous
+  // write; by timeout time the DOM settles and the suffix sticks.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const t = window.setTimeout(() => {
+      if (ghost && isActive) {
+        const target = block.content + ghost;
+        const start = block.content.length;
+        if (el.value !== target || el.selectionStart !== start || el.selectionEnd !== target.length) {
+          el.value = target;
+          el.setSelectionRange(start, target.length);
+        }
+      } else if (el.value !== block.content) {
+        el.value = block.content;
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
+  });
 
   useEffect(() => {
     if (isActive && textareaRef.current) {
@@ -108,8 +141,46 @@ export const BlockInput: React.FC<BlockInputProps> = ({
     }
   };
 
+  const cancelGhost = () => {
+    const el = textareaRef.current;
+    setGhostDismissedAt(block.content);
+    if (el) {
+      el.value = block.content;
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  };
+
   // Intercept Enter key at the lowest level to ensure it never creates newlines in textarea
   const handleKeyDownInternal = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // Ghost completion keyboard behavior
+    if (ghost && isActive) {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const accepted = block.content + ghost;
+        onChange(block.id, accepted);
+        // Collapse the caret to the end immediately; the committed content
+        // now equals the live DOM value so no further reconciliation is due.
+        const el = textareaRef.current;
+        if (el) {
+          el.value = accepted;
+          el.setSelectionRange(accepted.length, accepted.length);
+        }
+        return;
+      }
+      if (
+        e.key === 'Escape' ||
+        e.key === 'Backspace' ||
+        e.key === 'Delete' ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown'
+      ) {
+        e.preventDefault();
+        cancelGhost();
+        return;
+      }
+    }
     if (e.key === 'Enter') {
       e.preventDefault(); // Always prevent default newline behavior
 
@@ -147,6 +218,13 @@ export const BlockInput: React.FC<BlockInputProps> = ({
         onChange={handleChange}
         onKeyDown={handleKeyDownInternal}
         onPaste={handlePaste}
+        onCompositionStart={() => {
+          if (ghost) cancelGhost();
+        }}
+        onBlur={() => {
+          if (ghost) cancelGhost();
+        }}
+        aria-autocomplete={ghost ? 'inline' : undefined}
         onFocus={() => {
           setPickerOpen(false);
           onFocus(block.id);
