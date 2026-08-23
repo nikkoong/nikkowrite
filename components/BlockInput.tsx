@@ -41,22 +41,28 @@ export const BlockInput: React.FC<BlockInputProps> = ({
   // Content snapshot for which the ghost was last dismissed (Escape/arrows/etc.).
   // The ghost returns automatically once content moves past that snapshot.
   const [ghostDismissedAt, setGhostDismissedAt] = useState<string | null>(null);
-  // First-time micro-lesson: which type's lesson was shown this session and
-  // whether the user dismissed it. Visibility is derived at render time (no
-  // setState in effects); marking seen happens in the focus/picker event path.
-  const [lessonShownFor, setLessonShownFor] = useState<BlockType | null>(null);
-  const [lessonDismissedFor, setLessonDismissedFor] = useState<BlockType | null>(null);
+  // First-time micro-lesson: the single block+type a lesson is showing for.
+  // Scoped to one block id AND type so exactly one block per type ever shows
+  // it; clearing it on dismiss (or any other focus) ends that showing for
+  // good, since the type is marked seen in storage at show time. Visibility
+  // is derived at render time (no setState in effects); marking seen happens
+  // in the focus/picker event path.
+  const [lessonShown, setLessonShown] = useState<{ id: string; type: BlockType } | null>(null);
 
   const showLesson =
-    isActive && lessonShownFor === block.type && lessonDismissedFor !== block.type;
+    isActive &&
+    lessonShown !== null &&
+    lessonShown.id === block.id &&
+    lessonShown.type === block.type;
 
   // Event path for showing a lesson: called on focus (and type override) of a
-  // block whose lesson has not been seen yet. Marks it seen immediately so the
-  // lesson shows once per type per browser, then renders via derived state.
+  // block whose lesson has not been seen yet. Marks it seen immediately and
+  // pins the tooltip to this exact block, so it renders at most once per type
+  // per browser - on this one block only.
   const maybeShowLesson = (type: BlockType) => {
     if (!hasSeenLesson(window.localStorage, type)) {
       markLessonSeen(window.localStorage, type);
-      setLessonShownFor(type);
+      setLessonShown({ id: block.id, type });
     }
   };
 
@@ -230,7 +236,7 @@ export const BlockInput: React.FC<BlockInputProps> = ({
           <p className="flex-1">{BLOCK_TYPE_LESSONS[block.type]}</p>
           <button
             type="button"
-            onClick={() => setLessonDismissedFor(block.type)}
+            onClick={() => setLessonShown(null)}
             aria-label="Dismiss tip"
             className="p-0.5 text-purple-300 hover:text-white flex-shrink-0 transition-colors"
           >
