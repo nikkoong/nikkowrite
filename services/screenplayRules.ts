@@ -169,3 +169,26 @@ export function isUppercaseType(type: BlockType): boolean {
     type === BlockType.SHOT
   );
 }
+
+/**
+ * Best inline completion for the typed content, or null.
+ * Candidates are tried in order; the first one that starts with the typed
+ * text (and is longer than it, without just continuing at a word boundary)
+ * wins. Returns only the missing suffix.
+ */
+export function computeGhostCompletion(
+  content: string,
+  candidates: string[]
+): string | null {
+  if (!content.trim()) return null;
+  const upper = content.toUpperCase();
+  const match = candidates.find(c => {
+    const cUpper = c.toUpperCase();
+    return (
+      cUpper.startsWith(upper) &&
+      cUpper.length > upper.length &&
+      cUpper[upper.length] !== ' '
+    );
+  });
+  return match ? match.toUpperCase().slice(upper.length) : null;
+}

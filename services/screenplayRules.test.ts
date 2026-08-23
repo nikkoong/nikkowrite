@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { detectBlockType, looksLikeCharacter } from './screenplayRules';
+import { detectBlockType, looksLikeCharacter, computeGhostCompletion } from './screenplayRules';
 import { BlockType } from '../types';
 import { extractLocation } from '../components/StatsModal';
 
@@ -71,5 +71,30 @@ describe('extractLocation (StatsModal)', () => {
   it('returns null for empty input', () => {
     expect(extractLocation('')).toBeNull();
     expect(extractLocation('INT.')).toBeNull();
+  });
+});
+
+describe('computeGhostCompletion', () => {
+  const candidates = ['MAYA', 'MAYA CHEN', 'MOM', 'INT. COFFEE SHOP - DAY'];
+
+  it('returns the suffix of the first matching candidate', () => {
+    expect(computeGhostCompletion('MA', candidates)).toBe('YA');
+  });
+
+  it('returns null when typed text already equals a full candidate', () => {
+    expect(computeGhostCompletion('MAYA', candidates)).toBeNull();
+  });
+
+  it('completes scene headings', () => {
+    expect(computeGhostCompletion('INT. COF', candidates)).toBe('FEE SHOP - DAY');
+  });
+
+  it('is case-insensitive on the typed content', () => {
+    expect(computeGhostCompletion('ma', candidates)).toBe('YA');
+  });
+
+  it('returns null for empty input or no match', () => {
+    expect(computeGhostCompletion('', candidates)).toBeNull();
+    expect(computeGhostCompletion('ZZZ', candidates)).toBeNull();
   });
 });
