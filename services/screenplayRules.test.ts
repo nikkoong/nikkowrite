@@ -1,0 +1,75 @@
+import { describe, it, expect } from 'vitest';
+import { detectBlockType, looksLikeCharacter } from './screenplayRules';
+import { BlockType } from '../types';
+import { extractLocation } from '../components/StatsModal';
+
+describe('detectBlockType', () => {
+  it('detects scene headings', () => {
+    expect(detectBlockType('INT. HOUSE - DAY')).toBe(BlockType.SCENE_HEADING);
+    expect(detectBlockType('ext. street - night')).toBe(BlockType.SCENE_HEADING);
+    expect(detectBlockType('EST. LATER')).toBe(BlockType.SCENE_HEADING);
+  });
+
+  it('detects parentheticals', () => {
+    expect(detectBlockType('(whispering)')).toBe(BlockType.PARENTHETICAL);
+    expect(detectBlockType('(to himself)')).toBe(BlockType.PARENTHETICAL);
+  });
+
+  it('detects transitions from the list and patterns', () => {
+    expect(detectBlockType('CUT TO:')).toBe(BlockType.TRANSITION);
+    expect(detectBlockType('SMASH CUT TO:')).toBe(BlockType.TRANSITION);
+    expect(detectBlockType('FADE IN:')).toBe(BlockType.TRANSITION);
+    expect(detectBlockType('FADE OUT.')).toBe(BlockType.TRANSITION);
+    expect(detectBlockType('WEIRD THING TO:')).toBe(BlockType.TRANSITION);
+  });
+
+  it('detects shots from the list', () => {
+    expect(detectBlockType('ANGLE ON')).toBe(BlockType.SHOT);
+    expect(detectBlockType('CLOSE UP on her face')).toBe(BlockType.SHOT);
+    expect(detectBlockType('INSERT: the letter')).toBe(BlockType.SHOT);
+  });
+
+  it('detects character cues', () => {
+    expect(detectBlockType('MAYA')).toBe(BlockType.CHARACTER);
+    expect(detectBlockType('DETECTIVE SMITH')).toBe(BlockType.CHARACTER);
+    expect(detectBlockType("MAYA (CONT'D)")).toBe(BlockType.CHARACTER);
+    expect(detectBlockType('VOICE (V.O.)')).toBe(BlockType.CHARACTER);
+  });
+
+  it('rejects non-characters', () => {
+    // Scene headings win over character detection
+    expect(detectBlockType('INT. HOUSE')).toBe(BlockType.SCENE_HEADING);
+    expect(looksLikeCharacter('INT. HOUSE')).toBe(false);
+    // lowercase present
+    expect(looksLikeCharacter('Maya')).toBe(false);
+    // too long
+    expect(
+      looksLikeCharacter('THIS IS A VERY LONG ALL CAPS ACTION SENTENCE SHOUTED OUT LOUD')
+    ).toBe(false);
+    // plain mixed text
+    expect(detectBlockType('The door creaks open.')).toBeNull();
+  });
+});
+
+describe('extractLocation (StatsModal)', () => {
+  it('strips INT./EXT. prefixes and time-of-day suffixes', () => {
+    expect(extractLocation('INT. COFFEE SHOP - DAY')).toBe('COFFEE SHOP');
+    expect(extractLocation('EXT. CITY STREET - NIGHT')).toBe('CITY STREET');
+    expect(extractLocation("INT. DAVID'S OFFICE - CONTINUOUS")).toBe("DAVID'S OFFICE");
+  });
+
+  it('keeps hyphenated names intact when there is no time segment', () => {
+    expect(extractLocation('INT. WARE-HOUSE')).toBe('WARE-HOUSE');
+  });
+
+  it('handles headings with multiple dashes', () => {
+    expect(extractLocation('INT. APARTMENT - BATHROOM - NIGHT')).toBe(
+      'APARTMENT - BATHROOM'
+    );
+  });
+
+  it('returns null for empty input', () => {
+    expect(extractLocation('')).toBeNull();
+    expect(extractLocation('INT.')).toBeNull();
+  });
+});

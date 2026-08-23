@@ -1,24 +1,27 @@
 import React, { useEffect, useRef } from 'react';
 import { BlockType, ScriptBlock } from '../types';
+import { isUppercaseType } from '../services/screenplayRules';
 
 interface BlockInputProps {
   block: ScriptBlock;
   isActive: boolean;
   suggestions: string[];
   onChange: (id: string, content: string) => void;
-  onKeyDown: (e: React.KeyboardEvent, id: string) => void;
+  onKeyDown: (e: React.KeyboardEvent, id: string, cursorAtStart: boolean) => void;
   onFocus: (id: string) => void;
   onSuggestionSelect: (text: string) => void;
+  onPasteLines?: (id: string, lines: string[]) => void;
 }
 
-export const BlockInput: React.FC<BlockInputProps> = ({ 
-  block, 
+export const BlockInput: React.FC<BlockInputProps> = ({
+  block,
   isActive,
   suggestions,
-  onChange, 
-  onKeyDown, 
+  onChange,
+  onKeyDown,
   onFocus,
-  onSuggestionSelect
+  onSuggestionSelect,
+  onPasteLines
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -69,38 +72,49 @@ export const BlockInput: React.FC<BlockInputProps> = ({
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     let val = e.target.value;
-    
+
     // IMPORTANT: Strip any newlines - each block should be single line
     // If user somehow gets a newline in, remove it
     val = val.replace(/\n/g, '');
-    
+
     // Only force uppercase for specific block types - NOT action or dialogue
     // This ensures text stays as typed when converting from character to action
-    if (block.type === BlockType.SCENE_HEADING || 
-        block.type === BlockType.CHARACTER || 
-        block.type === BlockType.TRANSITION || 
-        block.type === BlockType.SHOT) {
+    if (isUppercaseType(block.type)) {
       val = val.toUpperCase();
     }
-    
+
     // Parenthetical auto-wrap visual aid logic is complex, sticking to raw text for stability
-    
+
     onChange(block.id, val);
+  };
+
+  // Multi-line paste: fan each pasted line out into its own typed block
+  // instead of collapsing everything into the current block.
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const text = e.clipboardData.getData('text/plain');
+    if (!text || !text.includes('\n') || !onPasteLines) return;
+    e.preventDefault();
+    const lines = text
+      .replace(/\r/g, '')
+      .split('\n')
+      .map(l => l.trim())
+      .filter(l => l.length > 0);
+    if (lines.length > 0) {
+      onPasteLines(block.id, lines);
+    }
   };
 
   // Intercept Enter key at the lowest level to ensure it never creates newlines in textarea
   const handleKeyDownInternal = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault(); // Always prevent default newline behavior
-      
+
       // Pass cursor position info to parent for smart insert
       const cursorPos = textareaRef.current?.selectionStart ?? 0;
-      (e as any).cursorAtStart = cursorPos === 0 && block.content.length > 0;
-      
-      onKeyDown(e, block.id); // Let parent handle creating new block
+      onKeyDown(e, block.id, cursorPos === 0 && block.content.length > 0);
       return;
     }
-    onKeyDown(e, block.id);
+    onKeyDown(e, block.id, false);
   };
 
   return (
@@ -128,8 +142,10 @@ export const BlockInput: React.FC<BlockInputProps> = ({
         value={block.content}
         onChange={handleChange}
         onKeyDown={handleKeyDownInternal}
+        onPaste={handlePaste}
         onFocus={() => onFocus(block.id)}
         rows={1}
+        aria-label={`${block.type.charAt(0)}${block.type.slice(1).toLowerCase().replace('_', ' ')} line`}
         className={getStyles()}
         placeholder={block.type === BlockType.SCENE_HEADING ? "INT. LOCATION - DAY" : ""}
         spellCheck={false}

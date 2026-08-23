@@ -7,77 +7,14 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="theme-color" content="#111111" />
     <title>NIKKOWRITE</title>
-    
+
     <!-- PWA Manifest -->
     <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/icon-192.svg" />
     <link rel="icon" type="image/svg+xml" href="/icon-192.svg" />
-    
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
-    <script>
-      tailwind.config = {
-        theme: {
-          extend: {
-            fontFamily: {
-              'screenplay': ['"Courier Prime"', 'Courier', 'monospace'],
-            },
-            colors: {
-              'paper': '#fcfcfc',
-              'paper-dark': '#111111',
-            },
-            screens: {
-              'standalone': { 'raw': '(display-mode: standalone)' },
-            }
-          }
-        }
-      }
-    </script>
-    <style>
-      /* Hide scrollbar for cleaner mobile look */
-      .no-scrollbar::-webkit-scrollbar {
-        display: none;
-      }
-      .no-scrollbar {
-        -ms-overflow-style: none;
-        scrollbar-width: none;
-      }
-      body {
-        overscroll-behavior-y: none; /* Prevent pull-to-refresh on mobile */
-        -webkit-tap-highlight-color: transparent;
-      }
-      /* Custom selection color */
-      ::selection {
-        background: #cbd5e1; /* Slate 300 */
-        color: #000;
-      }
-      @media (prefers-color-scheme: dark) {
-        ::selection {
-          background: #475569; /* Slate 600 */
-          color: #fff;
-        }
-      }
-    </style>
   </head>
   <body class="bg-neutral-900 text-white overflow-hidden fixed inset-0">
     <div id="root" class="h-full w-full"></div>
     <script type="module" src="/index.tsx"></script>
-    
-    <!-- Register Service Worker for offline support -->
-    <script>
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js')
-            .then((registration) => {
-              console.log('SW registered:', registration.scope);
-            })
-            .catch((error) => {
-              console.log('SW registration failed:', error);
-            });
-        });
-      }
-    </script>
   </body>
 </html>

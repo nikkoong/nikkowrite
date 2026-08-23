@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
-import { X, FilePlus, FolderOpen, FileUp, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
+import React, { useRef } from 'react';
+import { X, FilePlus, FolderOpen, FileUp, Trash2 } from 'lucide-react';
 import { SavedScript } from '../types';
+import { useModalBehavior } from '../hooks/useModalBehavior';
 
 interface ScriptMenuProps {
   isOpen: boolean;
@@ -24,6 +25,8 @@ export const ScriptMenu: React.FC<ScriptMenuProps> = ({
   onImportFountain
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useModalBehavior(onClose);
 
   if (!isOpen) return null;
 
@@ -86,7 +89,12 @@ export const ScriptMenu: React.FC<ScriptMenuProps> = ({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm">
-      <div className="bg-neutral-900 w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-md sm:rounded-2xl sm:border sm:border-neutral-700 flex flex-col overflow-hidden">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Saved scripts"
+        className="bg-neutral-900 w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-md sm:rounded-2xl sm:border sm:border-neutral-700 flex flex-col overflow-hidden"
+      >
         
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-neutral-800 bg-neutral-800/50 flex-shrink-0">

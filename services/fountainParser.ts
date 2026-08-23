@@ -1,5 +1,10 @@
 import { v4 as uuidv4 } from 'uuid';
 import { BlockType, ScriptBlock } from '../types';
+import {
+  CHARACTER_PATTERN,
+  SCENE_HEADING_PATTERN,
+  looksLikeCharacter,
+} from './screenplayRules';
 
 /**
  * Parse a Fountain format screenplay into ScriptBlocks
@@ -8,7 +13,7 @@ import { BlockType, ScriptBlock } from '../types';
 export function parseFountain(fountainText: string): ScriptBlock[] {
   const blocks: ScriptBlock[] = [];
   const lines = fountainText.split('\n');
-  
+
   let i = 0;
   let lastBlockType: BlockType | null = null;
 
@@ -20,9 +25,9 @@ export function parseFountain(fountainText: string): ScriptBlock[] {
   };
 
   while (i < lines.length) {
-    let line = lines[i];
+    const line = lines[i];
     const trimmed = line.trim();
-    
+
     // Skip empty lines (they act as separators)
     if (!trimmed) {
       i++;
@@ -30,8 +35,12 @@ export function parseFountain(fountainText: string): ScriptBlock[] {
       continue;
     }
 
+
     // Title page metadata (Key: Value) - skip it
-    if (i < 20 && /^(Title|Credit|Author|Source|Draft date|Contact|Copyright|Notes|Revision):/i.test(trimmed)) {
+    if (
+      i < 20 &&
+      /^(Title|Credit|Author|Source|Draft date|Contact|Copyright|Notes|Revision):/i.test(trimmed)
+    ) {
       i++;
       continue;
     }
@@ -57,7 +66,7 @@ export function parseFountain(fountainText: string): ScriptBlock[] {
       continue;
     }
 
-    // Section headers (# ... ## ... ###) - treat as action or skip
+    // Section headers (# ... ## ... ###) - organizational only, skip
     if (/^#{1,3}\s/.test(trimmed)) {
       i++;
       continue;
@@ -71,7 +80,7 @@ export function parseFountain(fountainText: string): ScriptBlock[] {
     }
 
     // Scene heading (INT. / EXT. / etc.)
-    if (/^(INT\.|EXT\.|INT\.\/EXT\.|EXT\.\/INT\.|I\/E\.|E\/I\.|INT\s|EXT\s|EST\.)/i.test(trimmed)) {
+    if (SCENE_HEADING_PATTERN.test(trimmed)) {
       addBlock(BlockType.SCENE_HEADING, trimmed);
       i++;
       continue;
@@ -85,9 +94,11 @@ export function parseFountain(fountainText: string): ScriptBlock[] {
     }
 
     // Transition (ends with TO: or common transitions)
-    if (/^[A-Z\s]+TO:$/.test(trimmed) || 
-        /^FADE (IN|OUT)[.:]?$/i.test(trimmed) ||
-        /^(CUT TO BLACK|FADE TO BLACK|THE END)[.:]?$/i.test(trimmed)) {
+    if (
+      /^[A-Z\s]+TO:$/.test(trimmed) ||
+      /^FADE (IN|OUT)[.:]?$/i.test(trimmed) ||
+      /^(CUT TO BLACK|FADE TO BLACK|THE END)[.:]?$/i.test(trimmed)
+    ) {
       addBlock(BlockType.TRANSITION, trimmed);
       i++;
       continue;
@@ -114,35 +125,33 @@ export function parseFountain(fountainText: string): ScriptBlock[] {
       continue;
     }
 
-    // Character name detection:
-    // - All caps
-    // - May have (V.O.), (O.S.), (CONT'D), etc.
-    // - Next non-empty line should be dialogue or parenthetical
-    const characterPattern = /^[A-Z][A-Z0-9\s\.'\-]+(\s*\((V\.O\.|O\.S\.|O\.C\.|CONT'D|CONT\.?|VO|OS|OC)\))?$/;
-    if (characterPattern.test(trimmed) && 
-        trimmed.length >= 2 && 
-        trimmed.length <= 40 &&
-        !/[a-z]/.test(trimmed) &&
-        !trimmed.includes('. ')) {
-      
-      // Check if next non-empty line could be dialogue
+    // Character name detection: all-caps cue whose next non-empty line is
+    // dialogue/parenthetical rather than another scene heading or cue.
+    if (looksLikeCharacter(trimmed)) {
+      // Find next non-empty line
       let nextLineIdx = i + 1;
       while (nextLineIdx < lines.length && !lines[nextLineIdx].trim()) {
         nextLineIdx++;
       }
-      
-      if (nextLineIdx < lines.length) {
-        const nextLine = lines[nextLineIdx].trim();
-        // If next line is not a scene heading or another character, this is likely a character
-        if (!(/^(INT\.|EXT\.)/i.test(nextLine)) && 
-            !characterPattern.test(nextLine) || nextLine.startsWith('(')) {
-          addBlock(BlockType.CHARACTER, trimmed);
-          i++;
-          continue;
-        }
+      const nextLine = nextLineIdx < lines.length ? lines[nextLineIdx].trim() : '';
+
+      // It's a character cue if followed by a parenthetical or dialogue.
+      // Explicit parens make the precedence obvious:
+      //   NOT a scene heading AND NOT another character cue, OR a parenthetical follows.
+      const followedByParenthetical = /^\(/.test(nextLine);
+      const followedByScene = SCENE_HEADING_PATTERN.test(nextLine);
+      const followedByCharacter =
+        looksLikeCharacter(nextLine) ||
+        (CHARACTER_PATTERN.test(nextLine) && !/[a-z]/.test(nextLine));
+
+      if (followedByParenthetical || (!followedByScene && !followedByCharacter)) {
+        addBlock(BlockType.CHARACTER, trimmed);
+        i++;
+        continue;
       }
-      
-      // Still add as character if it matches pattern
+
+      // Ambiguous (next line is another cue/heading): still treat as character,
+      // matching the lenient behavior of most Fountain readers.
       addBlock(BlockType.CHARACTER, trimmed);
       i++;
       continue;
@@ -153,29 +162,28 @@ export function parseFountain(fountainText: string): ScriptBlock[] {
       // Collect multi-line dialogue
       let dialogueContent = trimmed;
       i++;
-      
-      // Continue collecting if next lines are indented or part of dialogue
+
+      // Continue collecting until an empty line or a new element starts
       while (i < lines.length) {
-        const nextLine = lines[i];
-        const nextTrimmed = nextLine.trim();
-        
+        const nextTrimmed = lines[i].trim();
+
         // Empty line ends dialogue
         if (!nextTrimmed) break;
-        
+
         // Parenthetical breaks dialogue
         if (nextTrimmed.startsWith('(') && nextTrimmed.endsWith(')')) break;
-        
+
         // Scene heading breaks dialogue
-        if (/^(INT\.|EXT\.)/i.test(nextTrimmed)) break;
-        
-        // Character name breaks dialogue
-        if (characterPattern.test(nextTrimmed) && !/[a-z]/.test(nextTrimmed)) break;
-        
+        if (SCENE_HEADING_PATTERN.test(nextTrimmed)) break;
+
+        // Character cue breaks dialogue
+        if (looksLikeCharacter(nextTrimmed)) break;
+
         // Otherwise, add to dialogue
         dialogueContent += ' ' + nextTrimmed;
         i++;
       }
-      
+
       addBlock(BlockType.DIALOGUE, dialogueContent);
       continue;
     }
@@ -195,36 +203,29 @@ export function parseFountain(fountainText: string): ScriptBlock[] {
   return blocks;
 }
 
-/**
- * Extract title from Fountain content if available
- */
-export function extractTitleFromFountain(fountainText: string): string | null {
+/** Extract a title-page value like "Title: ..." from the first ~20 lines. */
+function extractTitlePageValue(fountainText: string, key: string): string | null {
   const lines = fountainText.split('\n');
-  
+  const pattern = new RegExp(`^${key}:\\s*(.+)$`, 'i');
+
   for (let i = 0; i < Math.min(20, lines.length); i++) {
-    const line = lines[i].trim();
-    const match = line.match(/^Title:\s*(.+)$/i);
+    const match = lines[i].trim().match(pattern);
     if (match) {
       return match[1].trim();
     }
   }
-  
+
   return null;
 }
 
-/**
- * Extract author from Fountain content if available
- */
+export function extractTitleFromFountain(fountainText: string): string | null {
+  return extractTitlePageValue(fountainText, 'Title');
+}
+
 export function extractAuthorFromFountain(fountainText: string): string | null {
-  const lines = fountainText.split('\n');
-  
-  for (let i = 0; i < Math.min(20, lines.length); i++) {
-    const line = lines[i].trim();
-    const match = line.match(/^Author:\s*(.+)$/i);
-    if (match) {
-      return match[1].trim();
-    }
-  }
-  
-  return null;
+  return extractTitlePageValue(fountainText, 'Author');
+}
+
+export function extractDraftDateFromFountain(fountainText: string): string | null {
+  return extractTitlePageValue(fountainText, 'Draft date');
 }
