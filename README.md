@@ -17,6 +17,10 @@ Open it at [nikkowrite.vercel.app](https://nikkowrite.vercel.app). There is noth
 - Find and replace, undo per script, a character and location breakdown, and thirty days to change your mind about a deleted script.
 - Light and dark, phone and computer, keyboard and screen reader.
 
+![Finding every "Maya" in a script, in dark mode](docs/find.png)
+
+![The export window: PDF, print, Fountain, Final Draft, copy, and back up everything](docs/export.png)
+
 ## Where scripts are kept
 
 In the browser's IndexedDB, on the device you wrote them on. Nothing is uploaded. That also means clearing the site's data removes them, so use **Export → Back up everything** now and then; **Import** reads the backup.
