@@ -12,7 +12,13 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['manifest.json', 'icon-192.svg'],
+      includeAssets: [
+        'manifest.json',
+        'icon.svg',
+        'icon-192.png',
+        'icon-512.png',
+        'apple-touch-icon.png',
+      ],
       manifest: false,
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,woff,woff2}'],
@@ -23,6 +29,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, '.'),
-    }
-  }
+    },
+  },
 });

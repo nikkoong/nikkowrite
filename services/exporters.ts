@@ -1,12 +1,131 @@
-import { BlockType, ScriptBlock, ScriptInfo } from '../types';
+import { BlockType, SavedScript, ScriptBlock, ScriptInfo } from '../types';
+import { BOLD, ITALIC, Run, UNDERLINE, layoutScript, layoutTitlePage } from './layout';
+import { buildPdf, canEncode } from './pdf';
+import {
+  PARENTHETICAL_PATTERN,
+  SCENE_HEADING_PATTERN,
+  looksLikeCharacter,
+  looksLikeShot,
+  looksLikeTransition,
+} from './screenplayRules';
+
+// ---------------------------------------------------------------------------
+// Fountain
+// ---------------------------------------------------------------------------
 
 /**
- * Export helpers: Fountain text export and print/PDF output.
- *
- * The PDF path builds a paginated HTML document (real page breaks and page
- * numbers, unlike CSS paged-media margin boxes which Chrome/Safari ignore)
- * and prints it via a hidden iframe, avoiding popup blockers.
+ * Plain Fountain where the text speaks for itself, and Fountain's "forced"
+ * marks (. @ > !) where it would otherwise be read back as something else.
  */
+export function buildFountain(info: ScriptInfo, blocks: ScriptBlock[]): string {
+  const head = [`Title: ${info.title.trim() || 'Untitled Screenplay'}`];
+  if (info.author.trim())
+    head.push('Credit: Written by', `Author: ${info.author.trim()}`);
+  if (info.draftDate.trim()) head.push(`Draft date: ${info.draftDate.trim()}`);
+  const contact = (info.contact ?? '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (contact.length) head.push('Contact:', ...contact.map((l) => `    ${l}`));
+
+  const lines = blocks.filter((b) => b.content.trim() && b.content.trim() !== '()');
+  let body = '';
+  let inSpeech = false;
+
+  lines.forEach((b, i) => {
+    const text = b.content.trim().replace(/\s*\n\s*/g, ' ');
+    const upper = text.toUpperCase();
+    const next = lines[i + 1]?.type;
+    const spokenNext = next === BlockType.DIALOGUE || next === BlockType.PARENTHETICAL;
+
+    if (
+      inSpeech &&
+      (b.type === BlockType.DIALOGUE || b.type === BlockType.PARENTHETICAL)
+    ) {
+      body += b.type === BlockType.DIALOGUE ? `${text}\n` : `${withParens(text)}\n`;
+      return;
+    }
+    inSpeech = false;
+
+    let out: string;
+    switch (b.type) {
+      case BlockType.SCENE_HEADING:
+        out = SCENE_HEADING_PATTERN.test(upper)
+          ? upper
+          : `.${upper.replace(/^\.+\s*/, '')}`;
+        break;
+      case BlockType.CHARACTER:
+        out =
+          spokenNext && looksLikeCharacter(upper) && !looksLikeTransition(upper)
+            ? upper
+            : `@${upper}`;
+        inSpeech = spokenNext;
+        break;
+      case BlockType.PARENTHETICAL:
+        out = withParens(text);
+        break;
+      case BlockType.TRANSITION:
+        out = looksLikeTransition(upper) ? upper : `>${upper}`;
+        break;
+      case BlockType.SHOT:
+        out =
+          looksLikeShot(upper) &&
+          !looksLikeTransition(upper) &&
+          !SCENE_HEADING_PATTERN.test(upper)
+            ? upper
+            : `!${upper}`;
+        break;
+      default:
+        out = needsForcing(text) ? `!${text}` : text;
+    }
+    body += `\n${out}\n`;
+  });
+
+  return `${head.join('\n')}\n${body}`;
+}
+
+const withParens = (text: string) => `(${text.replace(/^\(+/, '').replace(/\)+$/, '')})`;
+
+const needsForcing = (text: string) =>
+  /^[.!@>=#~]/.test(text) ||
+  SCENE_HEADING_PATTERN.test(text) ||
+  PARENTHETICAL_PATTERN.test(text) ||
+  looksLikeTransition(text) ||
+  looksLikeShot(text);
+
+// ---------------------------------------------------------------------------
+// PDF and print
+// ---------------------------------------------------------------------------
+
+export interface PrintOptions {
+  titlePage: boolean;
+  sceneNumbers: boolean;
+}
+
+/** The script as a PDF, or null when it uses letters Courier does not have. */
+export function scriptToPdf(
+  info: ScriptInfo,
+  blocks: ScriptBlock[],
+  options: PrintOptions
+): Uint8Array<ArrayBuffer> | null {
+  const everything = [
+    info.title,
+    info.author,
+    info.draftDate,
+    info.contact ?? '',
+    ...blocks.map((b) => b.content),
+  ];
+  if (!everything.every((t) => canEncode(t) && canEncode(t.toUpperCase()))) return null;
+  return buildPdf(
+    options.titlePage ? layoutTitlePage(info) : null,
+    layoutScript(blocks),
+    {
+      title: info.title || 'Untitled Screenplay',
+      author: info.author,
+      sceneNumbers: options.sceneNumbers,
+    }
+  );
+}
 
 const escapeHtml = (text: string) =>
   text
@@ -15,307 +134,80 @@ const escapeHtml = (text: string) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-// ---------------------------------------------------------------------------
-// Fountain export
-// ---------------------------------------------------------------------------
-
-export function buildFountain(scriptInfo: ScriptInfo, blocks: ScriptBlock[]): string {
-  const titlePage = `Title: ${scriptInfo.title || 'Untitled Screenplay'}
-Credit: Written by
-Author: ${scriptInfo.author || 'Author Name'}
-Draft date: ${scriptInfo.draftDate || new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-
-`;
-
-  const body = blocks
-    .map(b => {
-      if (b.type === BlockType.SCENE_HEADING) return '\n' + b.content.toUpperCase() + '\n';
-      if (b.type === BlockType.CHARACTER) return '\n' + b.content.toUpperCase();
-      if (b.type === BlockType.DIALOGUE) return b.content;
-      if (b.type === BlockType.PARENTHETICAL)
-        return '(' + b.content.replace(/^\(|\)$/g, '') + ')';
-      if (b.type === BlockType.TRANSITION) return '\n' + b.content.toUpperCase() + '\n';
-      return '\n' + b.content;
+function runsToHtml(runs: Run[]): string {
+  return runs
+    .map((r) => {
+      let html = escapeHtml(r.text);
+      if (r.style & UNDERLINE) html = `<u>${html}</u>`;
+      if (r.style & ITALIC) html = `<i>${html}</i>`;
+      if (r.style & BOLD) html = `<b>${html}</b>`;
+      return html;
     })
-    .join('\n');
-
-  return titlePage + body;
+    .join('');
 }
 
-export function sanitizeFilename(title: string): string {
-  return (title || 'script').replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
-}
+export function buildPrintableHtml(
+  info: ScriptInfo,
+  blocks: ScriptBlock[],
+  options: PrintOptions
+): string {
+  const { pages } = layoutScript(blocks);
+  const t = layoutTitlePage(info);
+  const at = (col: number, row: number, html: string, cls = '') =>
+    `<div${cls && ` class="${cls}"`} style="left:${1.5 + col / 10}in;top:${1 + row / 6}in">${html}</div>`;
 
-export function downloadFountainFile(scriptInfo: ScriptInfo, blocks: ScriptBlock[]): void {
-  const text = buildFountain(scriptInfo, blocks);
-  const filename = sanitizeFilename(scriptInfo.title);
-  const blob = new Blob([text], { type: 'text/plain' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${filename}-${new Date().toISOString().slice(0, 10)}.fountain`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
+  const title = `<section>
+<div class="mid" style="top:3.5in"><b><u>${t.title.map(escapeHtml).join('<br>')}</u></b>
+${t.author ? `<p>Written by</p><p>${escapeHtml(t.author)}</p>` : ''}
+${t.draftDate ? `<p style="margin-top:.5in">${escapeHtml(t.draftDate)}</p>` : ''}</div>
+<div style="left:1.5in;bottom:1in">${t.contact.map(escapeHtml).join('<br>')}</div>
+</section>`;
 
-// ---------------------------------------------------------------------------
-// Paginated printable HTML
-// ---------------------------------------------------------------------------
-
-// Letter page: 8.5 x 11in. Margins achieved via @page 0.5in + sheet padding,
-// leaving a 6in wide x 9in (648pt) tall content area.
-const PAGE_HEIGHT_PT = 640; // slight slack below the theoretical 648pt
-const FONT_PT = 12;
-const LINE_PT = FONT_PT * 1.1; // line-height: 1.1
-const CHAR_PT = FONT_PT * 0.6; // Courier advance width
-
-// Characters per line by block type, given the 6in content column
-function charsPerLine(type: BlockType): number {
-  const widthIn =
-    type === BlockType.DIALOGUE
-      ? 3 // 1.5in padding each side
-      : type === BlockType.PARENTHETICAL
-        ? 2 // 2in padding each side
-        : 6;
-  return Math.floor((widthIn * 72 - 4) / CHAR_PT);
-}
-
-export interface PrintableElement {
-  html: string;
-  lines: number;
-  spaceBefore: number;
-  spaceAfter: number;
-  keepWithNext?: boolean;
-}
-
-function makeElement(block: ScriptBlock): PrintableElement | null {
-  const content = block.content.trim();
-  if (!content) return null;
-  const escaped = escapeHtml(content);
-
-  const el = (
-    html: string,
-    cls: string,
-    spaceBefore: number,
-    spaceAfter: number,
-    opts?: Partial<PrintableElement>
-  ): PrintableElement => ({
-    html: `<div class="${cls}">${html}</div>\n`,
-    lines: Math.max(1, Math.ceil(content.length / charsPerLine(block.type))),
-    spaceBefore,
-    spaceAfter,
-    ...opts,
-  });
-
-  switch (block.type) {
-    case BlockType.SCENE_HEADING:
-      return el(
-        escaped,
-        'scene',
-        24,
-        12,
-        { keepWithNext: true }
-      );
-    case BlockType.ACTION:
-      return el(escaped, 'action', 12, 12);
-    case BlockType.CHARACTER:
-      return el(escaped, 'character', 18, 0, { lines: 1 });
-    case BlockType.DIALOGUE:
-      return el(escaped, 'dialogue', 0, 0);
-    case BlockType.PARENTHETICAL:
-      return el(
-        escaped.startsWith('(') ? escaped : `(${escaped})`,
-        'parenthetical',
-        0,
-        0
-      );
-    case BlockType.TRANSITION:
-      return el(escaped, 'transition', 24, 24);
-    case BlockType.SHOT:
-      return el(escaped, 'shot', 18, 12);
-    default:
-      return el(escaped, 'action', 12, 12);
-  }
-}
-
-/** Split elements into pages honoring estimated heights and margin collapse. */
-export function paginateElements(elements: PrintableElement[]): PrintableElement[][] {
-  const pages: PrintableElement[][] = [];
-  let current: PrintableElement[] = [];
-  let used = 0;
-  let prevAfter = 0;
-
-  const flush = () => {
-    if (current.length > 0) pages.push(current);
-    current = [];
-    used = 0;
-    prevAfter = 0;
-  };
-
-  elements.forEach((el, i) => {
-    const startGap = current.length === 0 ? el.spaceBefore : Math.max(prevAfter, el.spaceBefore);
-    let height = startGap + el.lines * LINE_PT;
-
-    // Keep a scene heading on the same page as the element that follows it
-    let keep = 0;
-    if (el.keepWithNext && i + 1 < elements.length) {
-      const next = elements[i + 1];
-      keep += Math.max(el.spaceAfter, next.spaceBefore) + next.lines * LINE_PT;
-    }
-
-    if (current.length > 0 && used + height + keep > PAGE_HEIGHT_PT) {
-      flush();
-      height = el.spaceBefore + el.lines * LINE_PT;
-    }
-
-    current.push(el);
-    used += height;
-    prevAfter = el.spaceAfter;
-  });
-
-  flush();
-  return pages;
-}
-
-export function buildPrintableHtml(scriptInfo: ScriptInfo, blocks: ScriptBlock[]): string {
-  const title = scriptInfo.title || 'UNTITLED SCREENPLAY';
-  const author = scriptInfo.author || 'Author Name';
-  const draftDate =
-    scriptInfo.draftDate ||
-    new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-
-  const safeTitle = escapeHtml(title);
-  const safeAuthor = escapeHtml(author);
-  const safeDate = escapeHtml(draftDate);
-
-  const elements: PrintableElement[] = [];
-  let sceneNumber = 0;
-  for (const block of blocks) {
-    const el = makeElement(block);
-    if (!el) continue;
-    if (block.type === BlockType.SCENE_HEADING) {
-      sceneNumber++;
-      el.html = `<div class="scene"><span class="scene-number-left">${sceneNumber}</span><span class="scene-text">${escapeHtml(block.content.trim())}</span><span class="scene-number">${sceneNumber}</span></div>\n`;
-    }
-    elements.push(el);
-  }
-
-  const pages = paginateElements(elements);
-
-  const pageHtml = pages
-    .map(
-      (page, idx) => `
-<section class="sheet">
-  ${idx > 0 ? `<div class="page-num">${idx + 1}.</div>` : ''}
-  ${page.map(el => el.html).join('')}
-</section>`
-    )
+  const body = pages
+    .map((page) => {
+      const rows = page.lines.map((line) => {
+        let html = at(line.col, line.row, runsToHtml(line.runs));
+        if (line.scene && options.sceneNumbers) {
+          html +=
+            at(-6, line.row, `<b>${line.scene}</b>`) +
+            at(63, line.row, `<b>${line.scene}</b>`);
+        }
+        return html;
+      });
+      const number =
+        page.number > 1 ? `<div style="right:1in;top:.5in">${page.number}.</div>` : '';
+      return `<section>${number}${rows.join('\n')}</section>`;
+    })
     .join('\n');
 
   return `<!DOCTYPE html>
 <html>
 <head>
-  <meta charset="UTF-8">
-  <title>${safeTitle}</title>
-  <style>
-    @page { size: letter; margin: 0.5in; }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: 'Courier New', Courier, monospace;
-      font-size: ${FONT_PT}pt;
-      line-height: 1.1;
-      background: #555;
-    }
-
-    .sheet {
-      position: relative;
-      width: 8.5in;
-      min-height: 11in;
-      padding: 0.5in 0.5in 0.5in 1in;
-      background: #fff;
-      color: #000;
-    }
-    @media screen {
-      .sheet { margin: 0.25in auto; box-shadow: 0 2px 12px rgba(0,0,0,0.5); }
-    }
-    @media print {
-      body { background: #fff; }
-      .sheet { width: auto; min-height: 0; margin: 0; box-shadow: none; page-break-after: always; }
-      .sheet:last-child { page-break-after: auto; }
-    }
-
-    .page-num {
-      position: absolute;
-      top: 0.05in;
-      right: 0.55in;
-      font-size: ${FONT_PT}pt;
-    }
-
-    /* Title Page */
-    .title-page {
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      text-align: center;
-      height: 10in;
-    }
-    .title-page .title {
-      font-size: 14pt;
-      font-weight: bold;
-      text-transform: uppercase;
-      text-decoration: underline;
-      margin-bottom: 48pt;
-    }
-    .title-page .written-by { font-size: 12pt; margin-bottom: 12pt; }
-    .title-page .author { font-size: 12pt; margin-bottom: 48pt; }
-    .title-page .draft-date { font-size: 12pt; }
-
-    /* Script elements - standard screenplay layout */
-    .scene {
-      text-transform: uppercase;
-      font-weight: bold;
-      display: flex;
-      justify-content: space-between;
-    }
-    .scene-text { flex: 1; }
-    .scene-number, .scene-number-left { font-weight: bold; min-width: 30pt; }
-    .scene-number-left { text-align: left; margin-right: 12pt; }
-    .scene-number { text-align: right; }
-    .action { }
-    .character { text-transform: uppercase; padding-left: 2.5in; }
-    .dialogue { padding-left: 1.5in; padding-right: 1.5in; }
-    .parenthetical { padding-left: 2in; padding-right: 2in; font-style: normal; }
-    .transition { text-transform: uppercase; text-align: right; }
-    .shot { text-transform: uppercase; font-weight: bold; }
-  </style>
+<meta charset="UTF-8">
+<title>${escapeHtml(info.title || 'Untitled Screenplay')}</title>
+<style>
+@page { size: letter; margin: 0; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font: 12pt/12pt 'Courier Prime', 'Courier New', Courier, monospace; color: #000; background: #fff; }
+section { position: relative; width: 8.5in; height: 10.98in; overflow: hidden; break-after: page; }
+section:last-child { break-after: auto; }
+section > div { position: absolute; white-space: pre; }
+section > .mid { left: 0; right: 0; text-align: center; line-height: 18pt; }
+.mid p { margin-top: 14pt; line-height: 12pt; }
+</style>
 </head>
 <body>
-
-<!-- Title Page -->
-<section class="sheet">
-  <div class="title-page">
-    <div class="title">${safeTitle.toUpperCase()}</div>
-    <div class="written-by">Written by</div>
-    <div class="author">${safeAuthor}</div>
-    <div class="draft-date">${safeDate}</div>
-  </div>
-</section>
-
-<!-- Script Content -->
-${pageHtml}
-
+${options.titlePage ? title : ''}
+${body}
 </body>
 </html>`;
 }
 
-/**
- * Print the given HTML document via a hidden iframe. Unlike window.open()
- * with a blob URL this is not blocked by popup blockers, including on iOS.
- */
+/** Print through a hidden frame, so no pop-up blocker gets involved. */
 export function printHtml(html: string): void {
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
+  iframe.tabIndex = -1;
   Object.assign(iframe.style, {
     position: 'fixed',
     right: '0',
@@ -328,25 +220,109 @@ export function printHtml(html: string): void {
 
   iframe.srcdoc = html;
   iframe.onload = () => {
-    try {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-    } finally {
-      // Give the print dialog time to consume the document before cleanup
-      setTimeout(() => iframe.remove(), 60_000);
-    }
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+    // Give the print dialog time to read the page before it goes away
+    setTimeout(() => iframe.remove(), 60_000);
   };
   document.body.appendChild(iframe);
 }
 
-/** Fallback when printing is unavailable: download the HTML file. */
-export function downloadHtmlBackup(scriptInfo: ScriptInfo, blocks: ScriptBlock[]): void {
-  const html = buildPrintableHtml(scriptInfo, blocks);
-  const blob = new Blob([html], { type: 'text/html' });
-  const url = URL.createObjectURL(blob);
+// ---------------------------------------------------------------------------
+// Files
+// ---------------------------------------------------------------------------
+
+export function fileNameFor(title: string, extension: string): string {
+  const base = title
+    .normalize('NFC')
+    .replace(/[\\/:*?"<>|\p{C}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[.\s]+/, '')
+    .trim()
+    .slice(0, 80);
+  return `${base || 'Untitled Screenplay'}.${extension}`;
+}
+
+/**
+ * Hand a file to the writer: the share sheet on phones and tablets (so it can
+ * go to Files, Mail or Messages), a download everywhere else.
+ * Resolves to false if they closed the share sheet.
+ */
+export async function deliverFile(
+  data: BlobPart,
+  name: string,
+  type: string
+): Promise<boolean> {
+  const file = new File([data], name, { type });
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  if (touch && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: name });
+      return true;
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return false;
+      // anything else: fall through to a plain download
+    }
+  }
+  const url = URL.createObjectURL(file);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${sanitizeFilename(scriptInfo.title)}-${new Date().toISOString().slice(0, 10)}.html`;
+  a.download = name;
+  document.body.appendChild(a);
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Backup of everything
+// ---------------------------------------------------------------------------
+
+export function buildBackup(scripts: SavedScript[]): string {
+  return JSON.stringify({ app: 'nikkoWrite', version: 1, scripts }, null, 1);
+}
+
+/** Read a backup file. Throws with a message fit to show if it is not one. */
+export function readBackup(text: string): SavedScript[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('That file is not a nikkoWrite backup.');
+  }
+  const scripts = (data as { scripts?: unknown } | null)?.scripts;
+  if (!Array.isArray(scripts)) throw new Error('That file is not a nikkoWrite backup.');
+  const types = new Set<string>(Object.values(BlockType));
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  return scripts.flatMap((s): SavedScript[] => {
+    if (!s || typeof s !== 'object' || !Array.isArray(s.blocks) || !str(s.id)) return [];
+    const blocks = (s.blocks as ScriptBlock[])
+      .filter((b) => b && str(b.id) && types.has(b.type) && typeof b.content === 'string')
+      .map((b) => ({
+        id: b.id,
+        type: b.type,
+        content: b.content,
+        ...(b.locked ? { locked: true } : {}),
+      }));
+    if (blocks.length === 0) return [];
+    const info = s.info ?? {};
+    return [
+      {
+        id: s.id,
+        info: {
+          title: str(info.title),
+          author: str(info.author),
+          draftDate: str(info.draftDate),
+          contact: str(info.contact),
+        },
+        blocks,
+        lastModified: Number(s.lastModified) || Date.now(),
+        ...(Number(s.deletedAt) ? { deletedAt: Number(s.deletedAt) } : {}),
+        ...(s.characterNotes && typeof s.characterNotes === 'object'
+          ? { characterNotes: s.characterNotes }
+          : {}),
+      },
+    ];
+  });
 }

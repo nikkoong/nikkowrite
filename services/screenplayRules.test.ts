@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { detectBlockType, looksLikeCharacter, computeGhostCompletion } from './screenplayRules';
+import {
+  characterName,
+  computeGhostCompletion,
+  detectBlockType,
+  detectInContext,
+  looksLikeCharacter,
+} from './screenplayRules';
 import { BlockType } from '../types';
-import { extractLocation } from '../components/StatsModal';
+import { extractLocation } from './stats';
 
 describe('detectBlockType', () => {
   it('detects scene headings', () => {
@@ -51,7 +57,7 @@ describe('detectBlockType', () => {
   });
 });
 
-describe('extractLocation (StatsModal)', () => {
+describe('extractLocation ', () => {
   it('strips INT./EXT. prefixes and time-of-day suffixes', () => {
     expect(extractLocation('INT. COFFEE SHOP - DAY')).toBe('COFFEE SHOP');
     expect(extractLocation('EXT. CITY STREET - NIGHT')).toBe('CITY STREET');
@@ -96,5 +102,56 @@ describe('computeGhostCompletion', () => {
   it('returns null for empty input or no match', () => {
     expect(computeGhostCompletion('', candidates)).toBeNull();
     expect(computeGhostCompletion('ZZZ', candidates)).toBeNull();
+  });
+});
+
+describe('ordinary sentences stay action', () => {
+  it.each([
+    'Later that night the kettle boils.',
+    'He turns to:',
+    'Fade in the light, slowly.',
+    'Continuous rain.',
+    'Pov is everything.',
+    'Montage of a wedding.',
+    'Poverty is everywhere.',
+    'FANTASYLAND opens its gates.',
+    'BANG.',
+    'Title',
+  ])('%s', (line) => {
+    expect(detectBlockType(line)).toBeNull();
+  });
+});
+
+describe('character cues', () => {
+  it.each([
+    'ZOË',
+    'MAN #2',
+    'MOM & DAD',
+    'DR. SMITH',
+    'J.R.',
+    "MAYA (V.O.) (CONT'D)",
+    'R2-D2',
+    'MAYA (ON PHONE)',
+  ])('%s', (cue) => expect(looksLikeCharacter(cue)).toBe(true));
+  it('knows one person by several cues', () => {
+    expect(characterName("maya  (V.O.) (CONT'D)")).toBe('MAYA');
+  });
+});
+
+describe('detectInContext', () => {
+  const { DIALOGUE, CHARACTER, ACTION, PARENTHETICAL, SCENE_HEADING, SHOT } = BlockType;
+  it('leaves shouting in dialogue alone', () => {
+    expect(detectInContext(DIALOGUE, 'NO')).toBe(DIALOGUE);
+    expect(detectInContext(DIALOGUE, 'LATER')).toBe(DIALOGUE);
+    expect(detectInContext(DIALOGUE, '(beat)')).toBe(PARENTHETICAL);
+    expect(detectInContext(DIALOGUE, 'INT. ROOM - DAY')).toBe(SCENE_HEADING);
+  });
+  it('detects freely from action', () => {
+    expect(detectInContext(ACTION, 'MAYA')).toBe(CHARACTER);
+    expect(detectInContext(ACTION, 'MONTAGE')).toBe(SHOT);
+  });
+  it('keeps a name on a character line', () => {
+    expect(detectInContext(CHARACTER, 'FANTASY')).toBe(CHARACTER);
+    expect(detectInContext(CHARACTER, 'INT. ROOM')).toBe(SCENE_HEADING);
   });
 });

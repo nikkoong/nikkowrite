@@ -1,231 +1,185 @@
 import { v4 as uuidv4 } from 'uuid';
-import { BlockType, ScriptBlock } from '../types';
+import { BlockType, ScriptBlock, ScriptInfo } from '../types';
 import {
-  CHARACTER_PATTERN,
   SCENE_HEADING_PATTERN,
+  isUppercaseType,
   looksLikeCharacter,
+  looksLikeShot,
+  looksLikeTransition,
 } from './screenplayRules';
 
 /**
- * Parse a Fountain format screenplay into ScriptBlocks
- * Reference: https://fountain.io/syntax
+ * Reads the Fountain screenplay format (https://fountain.io/syntax).
+ *
+ * nikkoWrite has no place to keep notes, sections, synopses or commented-out
+ * text, so they are left out and counted; the app tells the writer.
  */
-export function parseFountain(fountainText: string): ScriptBlock[] {
-  const blocks: ScriptBlock[] = [];
-  const lines = fountainText.split('\n');
 
+export interface FountainDocument {
+  info: Partial<ScriptInfo>;
+  blocks: ScriptBlock[];
+  skipped: { notes: number; sections: number; synopses: number; comments: number };
+}
+
+const TITLE_KEYS =
+  /^(title|credit|authors?|written by|source|notes?|draft ?date|date|contact|copyright|revision|format|font|language|watermark)\s*:/i;
+
+/** Split off the title page: "Key: value" lines, and indented lines under them. */
+function readTitlePage(lines: string[]): {
+  info: Partial<ScriptInfo>;
+  bodyStart: number;
+} {
   let i = 0;
-  let lastBlockType: BlockType | null = null;
+  while (i < lines.length && !lines[i].trim()) i++;
+  if (i >= lines.length || !TITLE_KEYS.test(lines[i].trim()))
+    return { info: {}, bodyStart: 0 };
 
-  const addBlock = (type: BlockType, content: string) => {
-    if (content.trim()) {
-      blocks.push({ id: uuidv4(), type, content: content.trim() });
-      lastBlockType = type;
+  const values: Record<string, string[]> = {};
+  let key = '';
+  for (; i < lines.length && lines[i].trim(); i++) {
+    const m = /^(\S[^:]*):\s*(.*)$/.exec(lines[i]);
+    if (m && !/^\s/.test(lines[i])) {
+      key = m[1].trim().toLowerCase().replace(/\s+/g, ' ');
+      values[key] = m[2].trim() ? [m[2].trim()] : [];
+    } else if (key) {
+      values[key].push(lines[i].trim());
     }
+  }
+
+  // Titles are often written with emphasis marks; the title page adds its own
+  const plain = (v: string) => v.replace(/^[*_]+|[*_]+$/g, '').trim();
+  const pick = (joiner: string, ...keys: string[]) => {
+    const found = keys.map((k) => values[k]).find((v) => v?.length);
+    return found ? found.map(plain).filter(Boolean).join(joiner) : undefined;
+  };
+  const info: Partial<ScriptInfo> = {};
+  const title = pick(' ', 'title');
+  const author = pick(', ', 'author', 'authors', 'written by');
+  const draftDate = pick(' ', 'draft date', 'draftdate', 'date', 'revision');
+  const contact = pick('\n', 'contact');
+  if (title) info.title = title;
+  if (author) info.author = author;
+  if (draftDate) info.draftDate = draftDate;
+  if (contact) info.contact = contact;
+  return { info, bodyStart: i };
+}
+
+export function readFountain(source: string): FountainDocument {
+  const skipped = { notes: 0, sections: 0, synopses: 0, comments: 0 };
+  let text = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+
+  // Comments (/* */) and notes ([[ ]]) can sit inside a line or span several.
+  // An unclosed comment runs to the end of the file.
+  text = text.replace(/\/\*[\s\S]*?(\*\/|$)/g, () => {
+    skipped.comments++;
+    return '';
+  });
+  text = text.replace(/\[\[[\s\S]*?\]\]/g, () => {
+    skipped.notes++;
+    return '';
+  });
+
+  const lines = text.split('\n');
+  const { info, bodyStart } = readTitlePage(lines);
+  const blocks: ScriptBlock[] = [];
+  let inSpeech = false;
+
+  const add = (type: BlockType, content: string) => {
+    const clean = content.trim();
+    if (!clean) return;
+    blocks.push({
+      id: uuidv4(),
+      type,
+      content: isUppercaseType(type) ? clean.toUpperCase() : clean,
+    });
   };
 
-  while (i < lines.length) {
-    const line = lines[i];
-    const trimmed = line.trim();
+  for (let i = bodyStart; i < lines.length; i++) {
+    const line = lines[i].trim();
+    const next = (lines[i + 1] ?? '').trim();
 
-    // Skip empty lines (they act as separators)
-    if (!trimmed) {
-      i++;
-      lastBlockType = null;
+    if (!line) {
+      inSpeech = false;
       continue;
     }
 
-
-    // Title page metadata (Key: Value) - skip it
-    if (
-      i < 20 &&
-      /^(Title|Credit|Author|Source|Draft date|Contact|Copyright|Notes|Revision):/i.test(trimmed)
-    ) {
-      i++;
+    // Forced transition, or centred text
+    if (line.startsWith('>')) {
+      inSpeech = false;
+      if (line.endsWith('<')) add(BlockType.ACTION, line.slice(1, -1));
+      else add(BlockType.TRANSITION, line.slice(1));
       continue;
     }
 
-    // Boneyard (/* ... */) - skip commented sections
-    if (trimmed.startsWith('/*')) {
-      while (i < lines.length && !lines[i].includes('*/')) {
-        i++;
-      }
-      i++;
+    const isHeading = SCENE_HEADING_PATTERN.test(line);
+
+    // Everything under a cue is dialogue until a blank line, capitals or not
+    if (inSpeech && !(isHeading && /^\S*\./.test(line))) {
+      const spoken = line.replace(/^~/, '');
+      const previous = blocks[blocks.length - 1];
+      if (/^\(.*\)$/.test(line)) add(BlockType.PARENTHETICAL, line);
+      else if (previous?.type === BlockType.DIALOGUE)
+        previous.content += ` ${spoken.trim()}`;
+      else add(BlockType.DIALOGUE, spoken);
+      continue;
+    }
+    inSpeech = false;
+
+    if (/^={3,}$/.test(line)) continue; // page break
+    if (/^#{1,6}(\s|\w)/.test(line)) {
+      skipped.sections++;
+      continue;
+    }
+    if (line.startsWith('=')) {
+      skipped.synopses++;
       continue;
     }
 
-    // Notes ([[ ... ]]) - skip
-    if (trimmed.startsWith('[[') && trimmed.endsWith(']]')) {
-      i++;
+    if (isHeading || /^\.[^.\s]/.test(line)) {
+      const heading = isHeading ? line : line.slice(1);
+      add(BlockType.SCENE_HEADING, heading.replace(/\s*#[^#]+#\s*$/, '')); // drop scene numbers
       continue;
     }
 
-    // Synopsis (= ...) - skip
-    if (trimmed.startsWith('=') && !trimmed.startsWith('==')) {
-      i++;
+    if (line.startsWith('!')) {
+      add(BlockType.ACTION, line.slice(1));
       continue;
     }
 
-    // Section headers (# ... ## ... ###) - organizational only, skip
-    if (/^#{1,3}\s/.test(trimmed)) {
-      i++;
+    if (line.startsWith('@')) {
+      add(BlockType.CHARACTER, line.slice(1).replace(/\^\s*$/, ''));
+      inSpeech = true;
       continue;
     }
 
-    // Forced scene heading (.SCENE)
-    if (trimmed.startsWith('.') && !trimmed.startsWith('..')) {
-      addBlock(BlockType.SCENE_HEADING, trimmed.slice(1).trim());
-      i++;
+    if (looksLikeTransition(line)) {
+      add(BlockType.TRANSITION, line);
       continue;
     }
 
-    // Scene heading (INT. / EXT. / etc.)
-    if (SCENE_HEADING_PATTERN.test(trimmed)) {
-      addBlock(BlockType.SCENE_HEADING, trimmed);
-      i++;
+    const cue = line.replace(/\s*\^\s*$/, ''); // ^ marks dual dialogue
+    if (next && looksLikeCharacter(cue)) {
+      add(BlockType.CHARACTER, cue);
+      inSpeech = true;
       continue;
     }
 
-    // Forced transition (> TEXT)
-    if (trimmed.startsWith('>') && !trimmed.endsWith('<')) {
-      addBlock(BlockType.TRANSITION, trimmed.slice(1).trim());
-      i++;
+    if (/^\(.*\)$/.test(line)) {
+      add(BlockType.PARENTHETICAL, line);
       continue;
     }
 
-    // Transition (ends with TO: or common transitions)
-    if (
-      /^[A-Z\s]+TO:$/.test(trimmed) ||
-      /^FADE (IN|OUT)[.:]?$/i.test(trimmed) ||
-      /^(CUT TO BLACK|FADE TO BLACK|THE END)[.:]?$/i.test(trimmed)
-    ) {
-      addBlock(BlockType.TRANSITION, trimmed);
-      i++;
+    if (looksLikeShot(line)) {
+      add(BlockType.SHOT, line);
       continue;
     }
 
-    // Centered text (> TEXT <) - treat as action
-    if (trimmed.startsWith('>') && trimmed.endsWith('<')) {
-      addBlock(BlockType.ACTION, trimmed.slice(1, -1).trim());
-      i++;
-      continue;
-    }
-
-    // Forced character (@CHARACTER)
-    if (trimmed.startsWith('@')) {
-      addBlock(BlockType.CHARACTER, trimmed.slice(1).trim().toUpperCase());
-      i++;
-      continue;
-    }
-
-    // Parenthetical
-    if (trimmed.startsWith('(') && trimmed.endsWith(')')) {
-      addBlock(BlockType.PARENTHETICAL, trimmed);
-      i++;
-      continue;
-    }
-
-    // Character name detection: all-caps cue whose next non-empty line is
-    // dialogue/parenthetical rather than another scene heading or cue.
-    if (looksLikeCharacter(trimmed)) {
-      // Find next non-empty line
-      let nextLineIdx = i + 1;
-      while (nextLineIdx < lines.length && !lines[nextLineIdx].trim()) {
-        nextLineIdx++;
-      }
-      const nextLine = nextLineIdx < lines.length ? lines[nextLineIdx].trim() : '';
-
-      // It's a character cue if followed by a parenthetical or dialogue.
-      // Explicit parens make the precedence obvious:
-      //   NOT a scene heading AND NOT another character cue, OR a parenthetical follows.
-      const followedByParenthetical = /^\(/.test(nextLine);
-      const followedByScene = SCENE_HEADING_PATTERN.test(nextLine);
-      const followedByCharacter =
-        looksLikeCharacter(nextLine) ||
-        (CHARACTER_PATTERN.test(nextLine) && !/[a-z]/.test(nextLine));
-
-      if (followedByParenthetical || (!followedByScene && !followedByCharacter)) {
-        addBlock(BlockType.CHARACTER, trimmed);
-        i++;
-        continue;
-      }
-
-      // Ambiguous (next line is another cue/heading): still treat as character,
-      // matching the lenient behavior of most Fountain readers.
-      addBlock(BlockType.CHARACTER, trimmed);
-      i++;
-      continue;
-    }
-
-    // Dialogue: text following a character or parenthetical
-    if (lastBlockType === BlockType.CHARACTER || lastBlockType === BlockType.PARENTHETICAL) {
-      // Collect multi-line dialogue
-      let dialogueContent = trimmed;
-      i++;
-
-      // Continue collecting until an empty line or a new element starts
-      while (i < lines.length) {
-        const nextTrimmed = lines[i].trim();
-
-        // Empty line ends dialogue
-        if (!nextTrimmed) break;
-
-        // Parenthetical breaks dialogue
-        if (nextTrimmed.startsWith('(') && nextTrimmed.endsWith(')')) break;
-
-        // Scene heading breaks dialogue
-        if (SCENE_HEADING_PATTERN.test(nextTrimmed)) break;
-
-        // Character cue breaks dialogue
-        if (looksLikeCharacter(nextTrimmed)) break;
-
-        // Otherwise, add to dialogue
-        dialogueContent += ' ' + nextTrimmed;
-        i++;
-      }
-
-      addBlock(BlockType.DIALOGUE, dialogueContent);
-      continue;
-    }
-
-    // Forced action (!ACTION)
-    if (trimmed.startsWith('!')) {
-      addBlock(BlockType.ACTION, trimmed.slice(1).trim());
-      i++;
-      continue;
-    }
-
-    // Default: Action
-    addBlock(BlockType.ACTION, trimmed);
-    i++;
+    add(BlockType.ACTION, line.replace(/^~/, ''));
   }
 
-  return blocks;
+  return { info, blocks, skipped };
 }
 
-/** Extract a title-page value like "Title: ..." from the first ~20 lines. */
-function extractTitlePageValue(fountainText: string, key: string): string | null {
-  const lines = fountainText.split('\n');
-  const pattern = new RegExp(`^${key}:\\s*(.+)$`, 'i');
-
-  for (let i = 0; i < Math.min(20, lines.length); i++) {
-    const match = lines[i].trim().match(pattern);
-    if (match) {
-      return match[1].trim();
-    }
-  }
-
-  return null;
-}
-
-export function extractTitleFromFountain(fountainText: string): string | null {
-  return extractTitlePageValue(fountainText, 'Title');
-}
-
-export function extractAuthorFromFountain(fountainText: string): string | null {
-  return extractTitlePageValue(fountainText, 'Author');
-}
-
-export function extractDraftDateFromFountain(fountainText: string): string | null {
-  return extractTitlePageValue(fountainText, 'Draft date');
+export function parseFountain(source: string): ScriptBlock[] {
+  return readFountain(source).blocks;
 }

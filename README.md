@@ -1,34 +1,67 @@
-# NIKKOWRITE
+# nikkoWrite
 
-A fully local (you can use it on the subway or on the plane!), mobile-first screenwriting app with automatic formatting.
+**A screenwriting app that formats as you type, works offline, and keeps your scripts on your own device.**
 
-Start your script with a scene heading, type your character's name in all caps, and write your dialogue. Nikkowrite will automatically format your screenplay as you type.
+Open it at [nikkowrite.vercel.app](https://nikkowrite.vercel.app). There is nothing to install and no account.
 
-## Features
+![nikkoWrite on a computer, with the scene list on the left and a page of a script on the right](docs/desktop.png)
 
-- **Auto-formatting** — Scene headings, characters, dialogue, transitions, and shots detected automatically
-- **Offline support** — Works as a PWA, installable on mobile
-- **Export** — Fountain (.fountain) and PDF with page/scene numbers
-- **Auto-save** — Script saved to localStorage
+<img src="docs/phone.png" alt="nikkoWrite on a phone in dark mode" width="280">
 
-## Run Locally
+## What it does
 
-```bash
+- Type and press Return. `INT.` starts a scene heading, a name in capitals becomes a character, and what follows is dialogue. The bar at the bottom shows what each line is and changes it with one tap.
+- Offers the names and places you have already used.
+- Lays pages out the way the PDF will, with a live page count, page breaks and a scene list to jump around in.
+- Exports PDF, [Fountain](https://fountain.io), Final Draft (`.fdx`) and print. Imports Fountain, Final Draft and plain text, by button or by dropping a file on the window.
+- Find and replace, undo per script, a character and location breakdown, and thirty days to change your mind about a deleted script.
+- Light and dark, phone and computer, keyboard and screen reader.
+
+## Where scripts are kept
+
+In the browser's IndexedDB, on the device you wrote them on. Nothing is uploaded. That also means clearing the site's data removes them, so use **Export → Back up everything** now and then; **Import** reads the backup.
+
+If two tabs are open they stay in step, and the newer copy of each script wins. If the browser refuses to save, the app says so and offers a backup.
+
+## Run it locally
+
+Node 20.19 or later.
+
+```sh
 npm install
-npm run dev
+npm run dev      # http://localhost:3000
+npm test         # unit tests
+npm run lint
+npm run build    # into dist/
 ```
 
-## Deploy
+## Project layout
 
-Push to Github and deploy to Vercel. See demo version at [https://nikkowrite.vercel.app/](https://nikkowrite.vercel.app/).
+| file | what it is |
+|---|---|
+| `components/Workspace.tsx` | The app: editing, keys, saving, dialogs |
+| `components/ScriptLine.tsx` | One line of the script |
+| `services/library.ts` | Every script, the open one and undo, as one reducer |
+| `services/blocks.ts` | What each edit does to a script |
+| `services/screenplayRules.ts` | Working out what a line is |
+| `services/layout.ts` | Pages: columns, wrapping, page breaks, (MORE) and (CONT'D) |
+| `services/pdf.ts` | Writes the PDF, with no library |
+| `services/fountainParser.ts`, `exporters.ts`, `fdx.ts` | Reading and writing files |
+| `services/storage.ts` | IndexedDB, and merging between tabs |
 
-## Formatting Triggers
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how these fit together and which rules to keep.
 
-| Type | Trigger |
-|------|---------|
-| Scene | `INT.` `EXT.` |
-| Character | ALL CAPS |
-| Dialogue | After character |
-| Parenthetical | `(wrapped)` |
-| Transition | `CUT TO:` `FADE IN:` etc. |
-| Shot | `ANGLE ON` `CLOSE UP` `FLASHBACK` etc. |
+## Limits
+
+- Pages are US Letter.
+- The PDF uses the Courier built into every PDF reader, which covers Western European languages. For other alphabets the app opens the print window, where you can save as PDF.
+- Fountain notes, sections, synopses and comments are left out on import, and the app tells you how many.
+- Dual dialogue is read as two ordinary speeches.
+
+## Deploying
+
+Vercel builds `main` on every push. It is a static site, so any host that serves `dist/` will do.
+
+## Credits
+
+Set in [Courier Prime](https://quoteunquoteapps.com/courierprime/) by Alan Dague-Greene. Icons by [Lucide](https://lucide.dev). MIT licensed; see [LICENSE](LICENSE).

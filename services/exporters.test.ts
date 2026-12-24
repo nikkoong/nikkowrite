@@ -1,123 +1,154 @@
 import { describe, it, expect } from 'vitest';
 import {
+  buildBackup,
   buildFountain,
   buildPrintableHtml,
-  paginateElements,
-  PrintableElement,
+  fileNameFor,
+  readBackup,
+  scriptToPdf,
 } from './exporters';
+import { readFountain } from './fountainParser';
+import { EXAMPLE_FOUNTAIN } from './exampleScript';
+import { createScript } from './library';
 import { BlockType, ScriptBlock, ScriptInfo } from '../types';
 
 const info: ScriptInfo = { title: 'Test Script', author: 'Jane', draftDate: 'Aug 2026' };
-
+const T = BlockType;
+let n = 0;
 const block = (type: BlockType, content: string): ScriptBlock => ({
-  id: `${type}-${content}`,
+  id: `b${n++}`,
   type,
   content,
 });
+const pairs = (blocks: ScriptBlock[]) => blocks.map((b) => [b.type, b.content]);
+const options = { titlePage: true, sceneNumbers: true };
 
-describe('buildFountain', () => {
-  it('emits a title page and formatted body', () => {
-    const text = buildFountain(info, [
-      block(BlockType.SCENE_HEADING, 'int. room - day'),
-      block(BlockType.CHARACTER, 'maya'),
-      block(BlockType.DIALOGUE, 'Hello.'),
-      block(BlockType.PARENTHETICAL, '(softly)'),
+describe('Fountain export', () => {
+  it('writes a title page without inventing an author or a date', () => {
+    const text = buildFountain({ title: 'Mine', author: '', draftDate: '' }, [
+      block(T.ACTION, 'Hi.'),
     ]);
-
-    expect(text).toContain('Title: Test Script');
-    expect(text).toContain('Author: Jane');
-    expect(text).toContain('Draft date: Aug 2026');
-    expect(text).toContain('INT. ROOM - DAY');
-    expect(text).toContain('MAYA');
-    expect(text).toContain('(softly)');
+    expect(text).toBe('Title: Mine\n\nHi.\n');
   });
 
-  it('strips and re-adds parenthetical wrappers', () => {
-    const text = buildFountain(info, [block(BlockType.PARENTHETICAL, 'angry')]);
-    expect(text).toContain('\n(angry)');
-  });
-});
-
-describe('paginateElements', () => {
-  it('keeps everything on one page when it fits', () => {
-    const els: PrintableElement[] = [
-      { html: '<div class="action">A</div>\n', lines: 2, spaceBefore: 12, spaceAfter: 12 },
-      { html: '<div class="action">B</div>\n', lines: 2, spaceBefore: 12, spaceAfter: 12 },
+  it('reads back exactly as written, element for element', () => {
+    const script: [BlockType, string][] = [
+      [T.TRANSITION, 'FADE IN:'],
+      [T.SCENE_HEADING, 'INT. ROOM - DAY'],
+      [T.SCENE_HEADING, 'THE ROOF'],
+      [T.ACTION, 'A door.'],
+      [T.ACTION, 'LATER THAT NIGHT, rain.'],
+      [T.ACTION, 'INT. is short for interior.'],
+      [T.ACTION, '(nobody moves)'],
+      [T.ACTION, '.38 calibre.'],
+      [T.ACTION, '@home by six'],
+      [T.ACTION, '# of cups: 3'],
+      [T.ACTION, 'CUT TO:'],
+      [T.ACTION, 'BANG'],
+      [T.CHARACTER, 'MAYA (V.O.)'],
+      [T.PARENTHETICAL, '(softly)'],
+      [T.DIALOGUE, 'NO'],
+      [T.PARENTHETICAL, '(then)'],
+      [T.DIALOGUE, 'Fine.'],
+      [T.CHARACTER, 'THE 3 WISE MEN, TOGETHER'],
+      [T.DIALOGUE, 'Hello.'],
+      [T.CHARACTER, 'NOBODY'],
+      [T.SHOT, 'ANGLE ON THE DOOR'],
+      [T.TRANSITION, 'WHIP PAN'],
+      [T.SHOT, 'MONTAGE'],
     ];
-    expect(paginateElements(els)).toHaveLength(1);
+    const text = buildFountain(
+      info,
+      script.map(([t, c]) => block(t, c))
+    );
+    const back = readFountain(text);
+    expect(pairs(back.blocks)).toEqual(script);
+    expect(back.info).toEqual(info);
   });
 
-  it('breaks onto a new page when content overflows', () => {
-    // ~50 full-width lines each; two cannot fit in one 640pt page (~48 lines)
-    const big = (label: string): PrintableElement => ({
-      html: `<div class="action">${label}</div>\n`,
-      lines: 45,
-      spaceBefore: 12,
-      spaceAfter: 12,
-    });
-    const pages = paginateElements([big('A'), big('B')]);
-    expect(pages.length).toBeGreaterThanOrEqual(2);
-    expect(pages[0][0].html).toContain('A');
-    expect(pages[1][0].html).toContain('B');
+  it('keeps contact lines', () => {
+    const full = { ...info, contact: 'Jane\njane@example.com' };
+    expect(readFountain(buildFountain(full, [block(T.ACTION, 'Hi.')])).info).toEqual(
+      full
+    );
   });
 
-  it('keeps a scene heading with the following element', () => {
-    const filler: PrintableElement[] = Array.from({ length: 20 }, (_, i) => ({
-      html: `<div class="action">filler ${i}</div>\n`,
-      lines: 4,
-      spaceBefore: 12,
-      spaceAfter: 12,
-    }));
-    const scene: PrintableElement = {
-      html: '<div class="scene">INT. LATE - NIGHT</div>\n',
-      lines: 1,
-      spaceBefore: 24,
-      spaceAfter: 12,
-      keepWithNext: true,
-    };
-    const action: PrintableElement = {
-      html: '<div class="action">after scene</div>\n',
-      lines: 3,
-      spaceBefore: 0,
-      spaceAfter: 0,
-    };
-
-    const pages = paginateElements([...filler, scene, action]);
-    const lastPage = pages[pages.length - 1];
-    // The scene heading must not be orphaned at the bottom of a page
-    expect(lastPage.some(el => el.html.includes('INT. LATE'))).toBe(true);
-    expect(lastPage.some(el => el.html.includes('after scene'))).toBe(true);
+  it('round-trips the example script', () => {
+    const first = readFountain(EXAMPLE_FOUNTAIN);
+    expect(first.blocks.length).toBeGreaterThan(60);
+    const second = readFountain(buildFountain(info, first.blocks));
+    expect(pairs(second.blocks)).toEqual(pairs(first.blocks));
   });
 });
 
-describe('buildPrintableHtml', () => {
+describe('PDF', () => {
+  const text = (bytes: Uint8Array | null) =>
+    Array.from(bytes!, (b) => String.fromCharCode(b)).join('');
+
+  it('has a valid cross-reference table', () => {
+    const file = text(scriptToPdf(info, readFountain(EXAMPLE_FOUNTAIN).blocks, options));
+    const xref = Number(/startxref\n(\d+)/.exec(file)![1]);
+    expect(file.slice(xref, xref + 4)).toBe('xref');
+    const entries = [...file.slice(xref).matchAll(/(\d{10}) 00000 n/g)].map((m) =>
+      Number(m[1])
+    );
+    entries.forEach((at, i) =>
+      expect(file.slice(at).startsWith(`${i + 1} 0 obj`)).toBe(true)
+    );
+  });
+
+  it('escapes brackets and maps typographic characters', () => {
+    const file = text(scriptToPdf(info, [block(T.ACTION, 'a (b) \\ “c” — é')], options));
+    expect(file).toContain('(a \\(b\\) \\\\ \x93c\x94 \x97 \xe9)');
+  });
+
+  it('declines scripts that Courier cannot show', () => {
+    expect(scriptToPdf(info, [block(T.ACTION, 'こんにちは')], options)).toBeNull();
+  });
+
+  it('can leave out the title page and scene numbers', () => {
+    const blocks = [block(T.SCENE_HEADING, 'INT. ROOM - DAY')];
+    const file = text(
+      scriptToPdf(info, blocks, { titlePage: false, sceneNumbers: false })
+    );
+    expect(file).toContain('/Count 1');
+    expect(file).not.toContain('(1)');
+  });
+});
+
+describe('print view', () => {
   it('escapes script text and metadata', () => {
-    const evil: ScriptInfo = {
-      title: '<img src=x onerror=alert(1)>',
-      author: '<script>bad()</script>',
-      draftDate: '',
-    };
-    const html = buildPrintableHtml(evil, [
-      block(BlockType.ACTION, '<b>bold</b> & tricky'),
-    ]);
-    expect(html).not.toContain('<img src=x');
-    expect(html).not.toContain('<script>bad()');
+    const html = buildPrintableHtml(
+      {
+        title: '<img src=x onerror=alert(1)>',
+        author: '<script>bad()</script>',
+        draftDate: '',
+      },
+      [block(T.ACTION, '<b>bold</b> & tricky')],
+      options
+    );
+    expect(html).not.toContain('<script>bad');
+    expect(html.toLowerCase()).not.toContain('<img src=x');
     expect(html).toContain('&lt;b&gt;bold&lt;/b&gt; &amp; tricky');
   });
+});
 
-  it('numbers pages after the first script page', () => {
-    const filler: ScriptBlock[] = Array.from({ length: 120 }, (_, i) =>
-      block(
-        BlockType.ACTION,
-        `Line of action number ${i} that goes on for a while to fill vertical space.`
-      )
-    );
-    const html = buildPrintableHtml(info, filler);
-    expect(html).toMatch(/class="page-num">2\.<\/div>/);
+describe('files', () => {
+  it('makes safe file names that keep the title readable', () => {
+    expect(fileNameFor('Été: Part 1/2', 'pdf')).toBe('Été Part 1 2.pdf');
+    expect(fileNameFor('...', 'pdf')).toBe('Untitled Screenplay.pdf');
   });
 
-  it('includes exactly one title page sheet', () => {
-    const html = buildPrintableHtml(info, [block(BlockType.ACTION, 'Hi.')]);
-    expect(html.match(/<div class="title-page">/g)).toHaveLength(1);
+  it('reads its own backups and refuses anything else', () => {
+    const script = createScript({ title: 'A' }, [block(T.ACTION, 'Hi.')]);
+    const [back] = readBackup(buildBackup([script]));
+    expect(back.blocks).toEqual(script.blocks);
+    expect(() => readBackup('hello')).toThrow(/not a nikkoWrite backup/);
+    expect(() => readBackup('{"a":1}')).toThrow(/not a nikkoWrite backup/);
+    expect(
+      readBackup(
+        '{"scripts":[null,{"id":"x","blocks":[{"id":"1","type":"EVIL","content":"a"}]}]}'
+      )
+    ).toEqual([]);
   });
 });

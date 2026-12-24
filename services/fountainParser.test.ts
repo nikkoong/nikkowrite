@@ -1,14 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import {
-  parseFountain,
-  extractTitleFromFountain,
-  extractAuthorFromFountain,
-  extractDraftDateFromFountain,
-} from './fountainParser';
+import { parseFountain, readFountain } from './fountainParser';
 import { BlockType } from '../types';
 
-const types = (blocks: ReturnType<typeof parseFountain>) => blocks.map(b => b.type);
-const contents = (blocks: ReturnType<typeof parseFountain>) => blocks.map(b => b.content);
+const types = (blocks: ReturnType<typeof parseFountain>) => blocks.map((b) => b.type);
+const contents = (blocks: ReturnType<typeof parseFountain>) =>
+  blocks.map((b) => b.content);
 
 describe('parseFountain', () => {
   it('parses scene headings', () => {
@@ -62,7 +58,9 @@ describe('parseFountain', () => {
   });
 
   it('parses forced elements (. @ > !)', () => {
-    const blocks = parseFountain('.A NORMAL SENTENCE HEADING\n@maya\n>FADE OUT:\n!Not a transition');
+    const blocks = parseFountain(
+      '.A NORMAL SENTENCE HEADING\n@maya\n>FADE OUT:\n!Not a transition'
+    );
     expect(types(blocks)).toEqual([
       BlockType.SCENE_HEADING,
       BlockType.CHARACTER,
@@ -112,21 +110,85 @@ describe('parseFountain', () => {
   });
 });
 
-describe('title page extraction', () => {
-  const text = ['Title: The Screenplay', 'Credit: Written by', 'Author: Jane Doe', 'Draft date: August 2026', '', 'FADE IN:'].join('\n');
+describe('dialogue', () => {
+  it('keeps shouted lines in dialogue as dialogue', () => {
+    const blocks = parseFountain('MAYA\nSTOP\n\nShe runs.');
+    expect(types(blocks)).toEqual([
+      BlockType.CHARACTER,
+      BlockType.DIALOGUE,
+      BlockType.ACTION,
+    ]);
+  });
 
-  it('extracts title', () => {
-    expect(extractTitleFromFountain(text)).toBe('The Screenplay');
+  it('ends a speech at a blank line', () => {
+    const blocks = parseFountain('MAYA\nHi.\n\nShe leaves.\nThe door closes.');
+    expect(types(blocks)).toEqual([
+      BlockType.CHARACTER,
+      BlockType.DIALOGUE,
+      BlockType.ACTION,
+      BlockType.ACTION,
+    ]);
   });
-  it('extracts author', () => {
-    expect(extractAuthorFromFountain(text)).toBe('Jane Doe');
+
+  it('reads dual dialogue marks, lyrics and accented names', () => {
+    const blocks = parseFountain('ZOË ^\n~La la la\n\nDR. SMITH\nQuiet, please.');
+    expect(contents(blocks)).toEqual(['ZOË', 'La la la', 'DR. SMITH', 'Quiet, please.']);
+    expect(blocks[2].type).toBe(BlockType.CHARACTER);
   });
-  it('extracts draft date', () => {
-    expect(extractDraftDateFromFountain(text)).toBe('August 2026');
+
+  it('treats capitals with nothing under them as action', () => {
+    expect(types(parseFountain('A LOUD BANG\n\nSilence.'))).toEqual([
+      BlockType.ACTION,
+      BlockType.ACTION,
+    ]);
   });
-  it('returns null when absent', () => {
-    expect(extractTitleFromFountain('INT. ROOM - DAY')).toBeNull();
-    expect(extractAuthorFromFountain('INT. ROOM - DAY')).toBeNull();
-    expect(extractDraftDateFromFountain('INT. ROOM - DAY')).toBeNull();
+});
+
+describe('what is left out', () => {
+  it('removes notes and comments inside a line and counts them', () => {
+    const doc = readFountain(
+      'She waits [[how long?]] here.\n\n/* cut\nthis */He sits.\n\n# Act 1\n\n= summary\n\n===\n'
+    );
+    expect(contents(doc.blocks)).toEqual(['She waits  here.', 'He sits.']);
+    expect(doc.skipped).toEqual({ notes: 1, comments: 1, sections: 1, synopses: 1 });
+  });
+
+  it('drops scene numbers', () => {
+    expect(contents(parseFountain('INT. ROOM - DAY #12A#'))).toEqual(['INT. ROOM - DAY']);
+  });
+});
+
+describe('title page', () => {
+  it('reads the usual keys', () => {
+    const { info } = readFountain(
+      'Title: The Screenplay\nCredit: Written by\nAuthor: Jane Doe\nDraft date: August 2026\n\nFADE IN:'
+    );
+    expect(info).toEqual({
+      title: 'The Screenplay',
+      author: 'Jane Doe',
+      draftDate: 'August 2026',
+    });
+  });
+
+  it('reads indented values and Windows line endings', () => {
+    const doc = readFountain(
+      'Title:\r\n    _**BRICK & STEEL**_\r\n    FULL RETIRED\r\nAuthors: A and B\r\nContact:\r\n\tOne\r\n\tTwo\r\n\r\nINT. X - DAY'
+    );
+    expect(doc.info).toEqual({
+      title: 'BRICK & STEEL FULL RETIRED',
+      author: 'A and B',
+      contact: 'One\nTwo',
+    });
+    expect(doc.blocks).toHaveLength(1);
+  });
+
+  it('is only looked for at the top', () => {
+    const doc = readFountain('INT. ROOM - DAY\n\nNotes: she keeps a diary.');
+    expect(doc.info).toEqual({});
+    expect(contents(doc.blocks)).toEqual([
+      'INT. ROOM - DAY',
+      'Notes: she keeps a diary.',
+    ]);
+    expect(readFountain('FADE IN:\n\nHello.').blocks[0].type).toBe(BlockType.TRANSITION);
   });
 });
