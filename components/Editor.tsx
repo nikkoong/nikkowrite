@@ -287,7 +287,8 @@ export const Editor: React.FC = () => {
 
     setSavedScripts(prev => [...prev, newScript]);
     setCurrentScriptId(newScript.id);
-    setBlocks(newScript.blocks, { stamp: false });
+    // Do not patch blocks here: until React re-renders, the "current script" is
+    // still the previous one, and patching it would blank that script.
     resetHistory(newScript.blocks);
     setActiveBlockId(newScript.blocks[0]?.id || null);
   };
